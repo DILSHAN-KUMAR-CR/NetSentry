@@ -1,0 +1,15 @@
+.venv/
+node_modules/
+dist/
+.env
+var/
+*.db*
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+test-results/
+*.log
+*.pcap
+*.pcapng
+!datasets/observatory.pcap

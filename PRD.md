@@ -1,0 +1,4 @@
+# NetSentry product requirements
+Analysts working on an explicitly authorized lab need to turn packet captures into traceable leads. A successful investigation goes from original capture digest to time-bounded evidence, analyst disposition, an incident timeline and a portable report. Administrators govern thresholds, accounts, service integration and retention. The console starts empty. Every metric comes from persisted observations or measured system state.
+
+The primary workflow is offline. Discovery is passive and devices are observations at capture time. Live host counters measure the machine running the service and are displayed separately. Operators approve any optional disclosure to a configured external service at the point of use. Windows 11, Kali Linux and private local Docker deployments are the intended targets.
