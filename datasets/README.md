@@ -1,0 +1,2 @@
+# Observatory fixture
+The included classic PCAP contains deliberately constructed documentation-address traffic with fixed timestamps. Rebuild it with `python capture/make_fixture.py datasets/observatory.pcap`. Only an explicit import displays it in the product. It contains ordinary HTTP, DNS, ICMP and TCP metadata plus two windows of elevated connection attempts. This is a reproducible functional fixture. Its labels do not establish accuracy on operational traffic.
