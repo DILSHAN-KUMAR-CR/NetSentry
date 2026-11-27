@@ -1,0 +1,58 @@
+name: netsentry
+x-app: &app
+  image: netsentry-local:1
+  build:
+    context: .
+    dockerfile: deployment/Dockerfile
+  environment: &shared
+    DATABASE_URL: postgresql+psycopg://netsentry:${POSTGRES_PASSWORD:?Set a unique URL-safe POSTGRES_PASSWORD in .env}@db:5432/netsentry
+    NETSENTRY_DATA: /data
+  volumes:
+    - spool:/data
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: netsentry
+      POSTGRES_USER: netsentry
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U netsentry -d netsentry]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *app
+    depends_on:
+      db: {condition: service_healthy}
+    command: [alembic, upgrade, head]
+  api:
+    <<: *app
+    environment:
+      <<: *shared
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ABUSEIPDB_KEY: ${ABUSEIPDB_KEY:-}
+      LLM_ENDPOINT: ${LLM_ENDPOINT:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+    ports: ["127.0.0.1:${NETSENTRY_PORT:-8765}:8765"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/api/health',timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  worker:
+    <<: *app
+    command: [python, -m, netsentry.worker]
+    depends_on:
+      api: {condition: service_healthy}
+volumes:
+  spool:
+  database:
+
