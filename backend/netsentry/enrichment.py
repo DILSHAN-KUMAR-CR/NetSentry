@@ -1,5 +1,7 @@
 """External adapters receive only explicit, bounded inputs and never execute model output."""
+
 import asyncio
+from email.utils import parsedate_to_datetime
 import ipaddress
 import os
 import time
@@ -12,97 +14,151 @@ from .db import audit, database
 from .models import Alert, Intel, Setting
 from .security import current
 
-router=APIRouter(prefix="/api",dependencies=[Depends(current)])
-intel_lock=asyncio.Lock()
+router = APIRouter(prefix="/api", dependencies=[Depends(current)])
+intel_lock = asyncio.Lock()
+
 
 class Consent(BaseModel):
-    external:bool=False
+    external: bool = False
+
+
+def retry_delay(value):
+    try:
+        return max(60, int(value))
+    except (TypeError, ValueError):
+        try:
+            return max(60, int(parsedate_to_datetime(value).timestamp() - time.time()))
+        except (TypeError, ValueError, OverflowError):
+            return 86400
+
+
+PROTOCOL_CONTEXT = {
+    "port_fanout": "An initial TCP SYN requests a connection. Distinct destination ports are counted per source and peer.",
+    "syn_burst": "TCP SYN packets start connection attempts. Retransmissions can increase the observed count.",
+    "frequency": "The current SYN count is compared with three preceding observed minute windows.",
+    "resets": "TCP RST packets terminate or refuse a connection. They can also follow expected health checks.",
+    "byte_volume": "The byte total is the captured frame length for decoded IP traffic sent by this address.",
+    "protocol_mix": "This rule measures the share of the source's decoded packets classified as ICMP.",
+    "dns_labels": "The DNS question contained a label at least 45 bytes long. The original question is discarded.",
+}
+
 
 def explanation(alert):
-    ev=alert.evidence
-    return {"findings":[alert.summary,f"Observed {ev['observed']} against a threshold of {ev['threshold']} ({ev['measure']}).",
-                        f"The observation covers {ev['window_seconds']} seconds of imported traffic."],
-            "investigation":[alert.recommendation,"Correlate the capture time with endpoint and application records."],
-            "hypothesis":"Expected application activity, maintenance, or an unexpected process could produce this pattern.",
-            "mode":"deterministic","provider_note":None}
+    ev = alert.evidence
+    return {
+        "findings": [
+            alert.summary,
+            PROTOCOL_CONTEXT[alert.rule],
+            f"Observed {ev['observed']} against a threshold of {ev['threshold']} ({ev['measure']}).",
+            f"The observation covers {ev['window_seconds']} seconds of imported traffic.",
+        ],
+        "investigation": [
+            alert.recommendation,
+            "Correlate the capture time with endpoint and application records.",
+        ],
+        "hypothesis": "Expected application activity, maintenance, or an unexpected process could produce this pattern.",
+        "mode": "deterministic",
+        "provider_note": None,
+    }
 
-async def get_json(method,url,**kwargs):
-    async with httpx.AsyncClient(timeout=8,follow_redirects=False) as client:
-        async with client.stream(method,url,**kwargs) as response:
+
+async def get_json(method, url, **kwargs):
+    async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
+        async with client.stream(method, url, **kwargs) as response:
             response.raise_for_status()
-            content=bytearray()
+            content = bytearray()
             async for part in response.aiter_bytes():
                 content.extend(part)
-                if len(content)>65536:
+                if len(content) > 65536:
                     raise ValueError("Provider response too large")
             import json
+
             return json.loads(content)
 
+
 @router.post("/alerts/{aid}/explain")
-async def explain(aid:int,body:Consent,user=Depends(current),db=Depends(database)):
-    alert=lookup(db,Alert,aid)
-    result=explanation(alert)
+async def explain(aid: int, body: Consent, user=Depends(current), db=Depends(database)):
+    alert = lookup(db, Alert, aid)
+    result = explanation(alert)
     if not body.external:
         return result
-    url=os.getenv("LLM_ENDPOINT","")
-    key=os.getenv("LLM_API_KEY","")
-    if urlsplit(url).scheme!="https" or not key or not os.getenv("LLM_MODEL"):
-        result["provider_note"]="External model unavailable. Local analysis returned."
+    url = os.getenv("LLM_ENDPOINT", "")
+    key = os.getenv("LLM_API_KEY", "")
+    if urlsplit(url).scheme != "https" or not key or not os.getenv("LLM_MODEL"):
+        result["provider_note"] = "External model unavailable. Local analysis returned."
         return result
-    prompt=f"Rule {alert.rule}. Observed {alert.evidence['observed']}, threshold {alert.evidence['threshold']}. Suggest one plausible defensive hypothesis in plain text. Avoid attributing intent."
-    audit(db,user.id,"model.request",f"Alert {aid}; aggregate rule values only")
+    prompt = f"Rule {alert.rule}. Observed {alert.evidence['observed']}, threshold {alert.evidence['threshold']}. Suggest one plausible defensive hypothesis in plain text. Avoid attributing intent."
+    audit(db, user.id, "model.request", f"Alert {aid}; aggregate rule values only")
     db.commit()
     try:
-        data=await get_json("POST",url,headers={"Authorization":"Bearer "+key},json={"model":os.environ["LLM_MODEL"],"messages":[{"role":"user","content":prompt}],"max_tokens":180})
-        answer=data["choices"][0]["message"]["content"]
-        if not isinstance(answer,str) or not answer.strip():
+        data = await get_json(
+            "POST",
+            url,
+            headers={"Authorization": "Bearer " + key},
+            json={
+                "model": os.environ["LLM_MODEL"],
+                "messages": [{"role": "user", "content": prompt}],
+                "max_tokens": 180,
+            },
+        )
+        answer = data["choices"][0]["message"]["content"]
+        if not isinstance(answer, str) or not answer.strip():
             raise ValueError("Invalid model output")
-        result.update(hypothesis=answer[:2000],mode="external hypothesis")
-    except (httpx.HTTPError,KeyError,IndexError,TypeError,ValueError):
-        result["provider_note"]="Provider request failed. Local analysis returned."
+        result.update(hypothesis=answer[:2000], mode="external hypothesis")
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+        result["provider_note"] = "Provider request failed. Local analysis returned."
     return result
 
+
 @router.post("/intelligence/{ip}")
-async def reputation(ip:str,body:Consent,user=Depends(current),db=Depends(database)):
+async def reputation(ip: str, body: Consent, user=Depends(current), db=Depends(database)):
     try:
-        address=ipaddress.ip_address(ip)
+        address = ipaddress.ip_address(ip)
     except ValueError as exc:
-        raise HTTPException(422,"Enter a valid IPv4 or IPv6 address.") from exc
-    ip=str(address)
-    base={"ip":ip,"scope":"globally routable" if address.is_global else "non-global","source":"local classification","score":None,"as_of":time.time(),"note":"Reputation is context for investigation."}
-    if not body.external or not address.is_global or not os.getenv("ABUSEIPDB_KEY"):
+        raise HTTPException(422, "Enter a valid IPv4 or IPv6 address.") from exc
+    ip = str(address)
+    public = address.is_global and not address.is_multicast and not address.is_reserved
+    base = {
+        "ip": ip,
+        "scope": "globally routable" if public else "non-global",
+        "source": "local classification",
+        "score": None,
+        "as_of": time.time(),
+        "note": "Reputation is context for investigation.",
+    }
+    if not body.external or not public or not os.getenv("ABUSEIPDB_KEY"):
         return base
     async with intel_lock:
-        cached=db.get(Intel,ip)
-        if cached and cached.at>time.time()-86400:
-            return {**cached.result,"source":"AbuseIPDB (cached)"}
-        last=db.get(Setting,"intel_next")
-        if last and last.value>time.time():
-            return {**base,"note":"Provider cooldown active. Local classification returned."}
+        cached = db.get(Intel, ip)
+        if cached and cached.at > time.time() - 86400:
+            return {**cached.result, "source": "AbuseIPDB (cached)"}
+        last = db.get(Setting, "intel_next")
+        if last and last.value > time.time():
+            return {**base, "note": "Provider cooldown active. Local classification returned."}
         if last is None:
-            last=Setting(key="intel_next",value=0)
+            last = Setting(key="intel_next", value=0)
             db.add(last)
-        last.value=time.time()+15
-        audit(db,user.id,"intel.request","One approved public IP")
+        last.value = time.time() + 15
+        audit(db, user.id, "intel.request", "One approved public IP")
         db.commit()
         try:
-            data=await get_json("GET","https://api.abuseipdb.com/api/v2/check",headers={"Key":os.environ["ABUSEIPDB_KEY"],"Accept":"application/json"},params={"ipAddress":ip,"maxAgeInDays":30})
-            score=int(data["data"]["abuseConfidenceScore"])
-            if not 0<=score<=100:
+            data = await get_json(
+                "GET",
+                "https://api.abuseipdb.com/api/v2/check",
+                headers={"Key": os.environ["ABUSEIPDB_KEY"], "Accept": "application/json"},
+                params={"ipAddress": ip, "maxAgeInDays": 30},
+            )
+            score = int(data["data"]["abuseConfidenceScore"])
+            if not 0 <= score <= 100:
                 raise ValueError("Invalid score")
-            result={**base,"source":"AbuseIPDB","score":score}
-            db.merge(Intel(ip=ip,at=time.time(),result=result))
+            result = {**base, "source": "AbuseIPDB", "score": score}
+            db.merge(Intel(ip=ip, at=time.time(), result=result))
             db.commit()
             return result
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code==429:
-                try:
-                    delay=max(60,int(exc.response.headers.get("Retry-After","86400")))
-                except ValueError:
-                    delay=86400
-                last.value=time.time()+delay
+            if exc.response.status_code == 429:
+                last.value = time.time() + retry_delay(exc.response.headers.get("Retry-After", "86400"))
                 db.commit()
-        except (httpx.HTTPError,ValueError,KeyError,TypeError):
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
             pass
-        return {**base,"note":"Provider unavailable. Local classification returned."}
-
+        return {**base, "note": "Provider unavailable. Local classification returned."}

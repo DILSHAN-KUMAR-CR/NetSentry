@@ -7,6 +7,6 @@ scapy>=2.6,<2.8
 argon2-cffi>=25,<26
 reportlab>=4.4,<5
 httpx>=0.28,<0.29
-filelock>=3.19,<4
+filelock>=4.2.1,<5
 python-dotenv>=1.1,<2
 psutil>=7,<8

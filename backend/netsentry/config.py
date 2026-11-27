@@ -10,4 +10,3 @@ MAX_BYTES = 16 * 1024 * 1024
 MAX_PACKETS = 100_000
 SESSION_SECONDS = 8 * 3600
 SECURE_COOKIE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
-

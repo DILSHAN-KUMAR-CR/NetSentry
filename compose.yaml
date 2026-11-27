@@ -25,11 +25,6 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
-  migrate:
-    <<: *app
-    depends_on:
-      db: {condition: service_healthy}
-    command: [alembic, upgrade, head]
   api:
     <<: *app
     environment:
@@ -41,7 +36,8 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
     ports: ["127.0.0.1:${NETSENTRY_PORT:-8765}:8765"]
     depends_on:
-      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+    command: [sh, -ec, "alembic upgrade head && exec uvicorn netsentry.main:app --host 0.0.0.0 --port 8765 --no-access-log"]
     healthcheck:
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/api/health',timeout=4)"]
       interval: 5s
@@ -49,6 +45,7 @@ services:
       retries: 20
   worker:
     <<: *app
+    restart: on-failure:5
     command: [python, -m, netsentry.worker]
     depends_on:
       api: {condition: service_healthy}
