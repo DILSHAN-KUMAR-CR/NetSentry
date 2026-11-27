@@ -95,13 +95,7 @@ def open_case(body: NewIncident, user=Depends(current), db=Depends(database)):
     i = Incident(title=body.title.strip(), owner_id=user.id, created=time.time())
     db.add(i)
     db.flush()
-    changed = db.execute(
-        update(Alert).where(Alert.id == body.alert_id, Alert.incident_id.is_(None)).values(incident_id=i.id)
-    )
-    if changed.rowcount != 1:
-        raise HTTPException(409, "This alert already belongs to an incident.")
-    db.add(Action(user_id=user.id, alert_id=body.alert_id, message=f"Opened incident #{i.id}"))
-    audit(db, user.id, "incident.open", f"Incident {i.id} / alert {body.alert_id}")
+    attach(db, i.id, body.alert_id, user.id, opened=True)
     db.commit()
     return record(i, "id", "title", "created", "owner_id")
 
@@ -114,3 +108,27 @@ def case_detail(iid: int, db=Depends(database)):
         **record(incident, "id", "title", "created", "owner_id"),
         "alerts": [alert_detail(a.id, db) for a in rows],
     }
+
+
+class LinkAlert(BaseModel):
+    alert_id: int = Field(gt=0)
+
+
+def attach(db, iid, aid, uid, opened=False):
+    changed = db.execute(
+        update(Alert).where(Alert.id == aid, Alert.incident_id.is_(None)).values(incident_id=iid)
+    )
+    if changed.rowcount != 1:
+        raise HTTPException(409, "This alert already belongs to an incident.")
+    message = "Opened incident" if opened else "Linked to incident"
+    db.add(Action(user_id=uid, alert_id=aid, message=f"{message} #{iid}"))
+    audit(db, uid, "incident.open" if opened else "incident.link", f"Incident {iid} / alert {aid}")
+
+
+@router.post("/incidents/{iid}/alerts")
+def link_alert(iid: int, body: LinkAlert, user=Depends(current), db=Depends(database)):
+    lookup(db, Incident, iid)
+    lookup(db, Alert, body.alert_id)
+    attach(db, iid, body.alert_id, user.id)
+    db.commit()
+    return {"incident_id": iid, "alert_id": body.alert_id}

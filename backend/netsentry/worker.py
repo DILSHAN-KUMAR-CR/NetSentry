@@ -7,7 +7,7 @@ from filelock import FileLock
 from .logging_setup import configure
 from .config import DATA
 from .db import Session, audit
-from .models import Alert, Capture, Device, Flow, Rule, Setting
+from .models import Alert, Capture, Device, Flow, Rule, Setting, PacketSample
 from .packets import CaptureError, parse
 from .rules import RULES, detect
 
@@ -45,6 +45,7 @@ def process_one():
                     db.execute(
                         insert(model), [dict(capture_id=job.id, **r) for r in rows[offset : offset + 500]]
                     )
+            db.add(PacketSample(capture_id=job.id, headers=result.headers))
             job.status = "complete"
             job.stats = result.stats()
             audit(db, job.uploader, "capture.complete", f"Capture {job.id}; {len(alerts)} signals")

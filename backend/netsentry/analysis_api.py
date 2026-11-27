@@ -11,8 +11,8 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.exc import IntegrityError
 from .config import DATA, MAX_BYTES
 from .db import audit, database
-from .models import Alert, Capture, Device, Flow, Incident
-from .packets import CaptureError, header
+from .models import Alert, Capture, Device, Flow, Incident, PacketSample
+from .packets import HEADER_LIMIT, CaptureError, header
 from .security import current
 
 router = APIRouter(prefix="/api", dependencies=[Depends(current)])
@@ -251,3 +251,19 @@ def compact(counts, limit=60):
     for t, n in counts.items():
         bins[(t - lo) // width] += n
     return [[lo + i * width, bins[i]] for i in range(int((hi - lo) // width) + 1)]
+
+
+@router.get("/captures/{cid}/packets")
+def inspect_packets(cid: int, db=Depends(database)):
+    capture = db.get(Capture, cid)
+    if capture is None:
+        raise HTTPException(404, "Capture not found.")
+    sample = db.get(PacketSample, cid)
+    return {
+        "name": capture.name,
+        "status": capture.status,
+        "total": capture.stats.get("parsed", 0),
+        "limit": HEADER_LIMIT,
+        "available": sample is not None,
+        "packets": sample.headers if sample else [],
+    }

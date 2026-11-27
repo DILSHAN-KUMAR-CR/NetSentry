@@ -25,6 +25,13 @@ def run(base, user, password, folder):
         expect(page.locator("summary").filter(has_text="observatory.pcap").first).to_contain_text(
             "complete", timeout=45000
         )
+        page.locator("summary").filter(has_text="observatory.pcap").first.click()
+        page.get_by_role("link", name="Inspect packet headers").first.click()
+        expect(page.get_by_role("heading", name="Packet inspection")).to_be_visible()
+        page.get_by_label("Protocol filter", exact=False).select_option("DNS")
+        expect(page.locator("tbody tr")).to_have_count(12)
+        expect(page.locator("tbody tr").first).to_contain_text("DNS question type 1")
+        page.screenshot(path=folder / "packets.png")
         page.get_by_role("link", name="Security overview").click()
         expect(page.locator(".metric").filter(has_text="Analyzed packets")).to_contain_text("252")
         expect(page.locator("canvas")).to_be_visible()

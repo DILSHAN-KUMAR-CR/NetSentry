@@ -13,6 +13,8 @@ from scapy.layers.l2 import Dot1Q, Ether
 from .config import MAX_BYTES, MAX_PACKETS
 from .rules import Window
 
+HEADER_LIMIT = 256
+
 MAGIC = {
     bytes.fromhex(key): val
     for key, val in {
@@ -40,6 +42,7 @@ def header(data):
 
 @dataclass
 class Result:
+    headers: list = field(default_factory=list)
     devices: dict = field(default_factory=dict)
     flows: dict = field(default_factory=dict)
     windows: dict = field(default_factory=lambda: defaultdict(Window))
@@ -103,6 +106,7 @@ def classify(data, link, truncated=False):
     while isinstance(trans, (IPv6ExtHdrDestOpt, IPv6ExtHdrHopByHop, IPv6ExtHdrRouting)):
         trans = trans.payload
     protocol = "IPv4" if isinstance(layer, IP) else "IPv6"
+    flags = ""
     observation = None
     sport = dport = 0
     syn = rst = long_query = False
@@ -112,6 +116,7 @@ def classify(data, link, truncated=False):
         if isinstance(trans, TCP):
             if not trans.dataofs or trans.dataofs < 5 or trans.dataofs * 4 > len(trans.original):
                 raise ValueError("Invalid TCP header length")
+            flags = str(trans.flags)
             syn = bool(trans.flags.S and not trans.flags.A)
             rst = bool(trans.flags.R)
             # Record HTTP only when plaintext framing supports classification.
@@ -148,7 +153,7 @@ def classify(data, link, truncated=False):
                 long_query = any(len(part) >= 45 for part in bytes(dns.qd[0].qname).split(b"."))
     elif isinstance(trans, ICMP) or trans.__class__.__name__.startswith("ICMPv6"):
         protocol = "ICMP"
-    return src, dst, macs, sport, dport, protocol, syn, rst, long_query, observation
+    return src, dst, macs, sport, dport, protocol, syn, rst, long_query, observation, flags
 
 
 def parse(path):
@@ -192,10 +197,27 @@ def parse(path):
             if item is None:
                 result.unsupported += 1
                 continue
-            src, dst, macs, sport, dport, protocol, syn, rst, long_query, observation = item
+            src, dst, macs, sport, dport, protocol, syn, rst, long_query, observation, flags = item
             if observation:
                 result.application_metadata[observation] += 1
             when = seconds + fraction / ticks
+            if len(result.headers) < HEADER_LIMIT:
+                ports_present = protocol in {"TCP", "UDP", "HTTP", "DNS"}
+                result.headers.append(
+                    dict(
+                        frame=result.frames,
+                        timestamp=when,
+                        src=src,
+                        dst=dst,
+                        sport=sport if ports_present else None,
+                        dport=dport if ports_present else None,
+                        protocol=protocol,
+                        flags=flags,
+                        captured=captured,
+                        wire=wire,
+                        detail=observation,
+                    )
+                )
             minute = seconds // 60 * 60
             result.parsed += 1
             result.bytes_seen += captured

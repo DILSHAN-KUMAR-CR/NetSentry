@@ -103,6 +103,11 @@ export function Captures() {
                   </div>
                   <Tag value={c.status} />
                 </summary>
+                {c.status === "complete" && (
+                  <a className="button" href={"#packets/" + c.id}>
+                    Inspect packet headers
+                  </a>
+                )}
                 <JsonFacts
                   values={{
                     sha256: c.digest,
@@ -367,7 +372,7 @@ export function Incidents() {
   );
 }
 export function IncidentPage({ id }: { id: number }) {
-  const { data, error } = useData<Incident & { alerts: Detail[] }>(
+  const { data, error, reload } = useData<Incident & { alerts: Detail[] }>(
     "/incidents/" + id,
   );
   if (!data) return <State error={error} loading={!error} />;
@@ -379,6 +384,20 @@ export function IncidentPage({ id }: { id: number }) {
       />
       <Panel title="Linked alerts">
         <SignalRows rows={data.alerts} />
+        <Form
+          label="Link alert"
+          onDone={reload}
+          submit={(f) =>
+            api("/incidents/" + id + "/alerts", "POST", {
+              alert_id: Number(f.get("aid")),
+            })
+          }
+        >
+          <label>
+            Related alert ID
+            <input name="aid" type="number" min={1} required />
+          </label>
+        </Form>
       </Panel>
       <Panel title="Investigation timeline">
         {data.alerts

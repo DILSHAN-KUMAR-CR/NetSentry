@@ -50,7 +50,13 @@ export function JsonFacts({ values }: { values: Record<string, unknown> }) {
       {Object.entries(values).map(([k, v]) => (
         <div key={k}>
           <dt>{k.replaceAll("_", " ")}</dt>
-          <dd>{Array.isArray(v) ? v.join(", ") : typeof v === "object" && v !== null ? JSON.stringify(v) : String(v ?? "—")}</dd>
+          <dd>
+            {Array.isArray(v)
+              ? v.join(", ")
+              : typeof v === "object" && v !== null
+                ? JSON.stringify(v)
+                : String(v ?? "—")}
+          </dd>
         </div>
       ))}
     </dl>

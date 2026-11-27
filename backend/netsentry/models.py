@@ -178,3 +178,11 @@ class Setting(Base):
     __tablename__ = "settings"
     key = Column(String(64), primary_key=True)
     value = Column(JSON, nullable=False)
+
+
+class PacketSample(Base):
+    """One bounded, separately loaded header sample per completed capture."""
+
+    __tablename__ = "packet_samples"
+    capture_id = Column(ForeignKey("captures.id", ondelete="CASCADE"), primary_key=True)
+    headers = Column(JSON, nullable=False)

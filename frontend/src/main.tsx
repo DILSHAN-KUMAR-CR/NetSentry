@@ -36,6 +36,7 @@ import {
   Settings,
   ToolsPage,
 } from "./pages";
+import { PacketInspector } from "./PacketInspector";
 import "./style.css";
 
 const groups = [
@@ -110,6 +111,8 @@ function screen(path: string, user: User) {
     case "flows":
     case "devices":
       return <Observations key={p} kind={p} />;
+    case "packets":
+      return <PacketInspector key={n} id={Number(n)} />;
     case "captures":
       return <Captures />;
     case "rules":
@@ -175,11 +178,13 @@ function App() {
         />
       </>
     );
-  const key = path.startsWith("alert/")
-    ? "alerts"
-    : path.startsWith("incident/")
-      ? "incidents"
-      : path;
+  const key = path.startsWith("packets/")
+    ? "captures"
+    : path.startsWith("alert/")
+      ? "alerts"
+      : path.startsWith("incident/")
+        ? "incidents"
+        : path;
   const label =
     groups.flatMap((g) => [...g.items]).find((i) => i[0] === key)?.[1] ||
     "Workspace";
