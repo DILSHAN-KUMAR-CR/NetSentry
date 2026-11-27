@@ -1,0 +1,23 @@
+{
+  "python": "3.12.14",
+  "runtime_pins_checked": 35,
+  "pip_reported_findings": 0,
+  "npm": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "dependencies": {
+      "prod": 7,
+      "dev": 172,
+      "optional": 53,
+      "peer": 0,
+      "peerOptional": 0,
+      "total": 178
+    }
+  }
+}

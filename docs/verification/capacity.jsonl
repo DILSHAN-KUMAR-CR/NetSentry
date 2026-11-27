@@ -1,0 +1,2 @@
+{"case": "20001 directional flows", "result": "Capture exceeds the 20,000-entry analysis cardinality limit."}
+{"case": "16 MiB accepted", "frames": 280, "bytes": 16777216, "seconds": 0.0674}

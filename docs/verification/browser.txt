@@ -1,0 +1,2 @@
+Final Docker Compose build with PostgreSQL 17 and UID 10001. Browser verified the 12-row DNS filter of the packet inspector.
+Browser workflow passed: sign-in, PCAP upload, six detections, investigation, PDF, navigation, mobile layout and sign-out.

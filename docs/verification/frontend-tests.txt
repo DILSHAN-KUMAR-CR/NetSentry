@@ -1,0 +1,13 @@
+
+> netsentry-console@1.0.0 test
+> vitest run
+
+
+ RUN  v4.1.12 <project>/frontend
+
+
+ Test Files  2 passed (2)
+      Tests  8 passed (8)
+   Start at  15:36:26
+   Duration  2.09s (transform 265ms, setup 0ms, import 771ms, tests 186ms, environment 1ms)
+

@@ -69,3 +69,7 @@ In a second terminal, run `PYTHONPATH=backend .venv/bin/python -m netsentry.work
 - [Desktop investigation screenshot](docs/screenshots/investigation.png), [mobile screenshot](docs/screenshots/mobile.png)
 
 This release targets a single-tenant security lab. Its reproducible fixture, load tests and dependency scans are documented in the verification record. Windows and Kali host-specific checks are tracked separately.
+
+- [Windows, Kali and packet inspection workflows](docs/LOCAL_LAB.md)
+
+- [Local commit sequence and bundle](docs/COMMITS.md), [packet inspection screenshot](docs/screenshots/packets.png)

@@ -1,0 +1,13 @@
+
+> netsentry-console@1.0.0 build
+> tsc --noEmit && vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1750 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.47 kB │ gzip:   0.30 kB
+dist/assets/index-ChboArqa.css   14.53 kB │ gzip:   4.34 kB
+dist/assets/index-DGd5MgEB.js   471.09 kB │ gzip: 154.17 kB
+✓ built in 9.59s

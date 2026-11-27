@@ -1,0 +1,7 @@
+digraph NetSentry {
+  graph [rankdir=LR,bgcolor="#10191d",pad=.30,nodesep=.45,ranksep=.6];
+  node [shape=box,style="rounded,filled",fillcolor="#203630",color="#537f70",fontcolor="#dcf4e9",fontname="Helvetica",fontsize=12];
+  edge [color="#a6c0bb",fontcolor="#c6d5d2",fontname="Helvetica",fontsize=10];
+  ui [label="React analyst console"]; api [label="Authenticated API"]; db [shape=cylinder,label="PostgreSQL / SQLite"]; queue [label="Private PCAP spool"]; worker [label="Background worker"]; parse [label="Header decoding\nand aggregation"]; detection [label="Thresholds and evidence"]; providers [label="Optional model / reputation"];
+  ui -> api; api -> db [label="cases & sessions"]; api -> queue [label="bounded input"]; queue -> worker; worker -> parse; parse -> detection; detection -> db [label="atomic commit"]; api -> providers [style=dashed,label="user opt-in"];
+}
