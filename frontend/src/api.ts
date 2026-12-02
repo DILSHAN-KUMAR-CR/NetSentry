@@ -82,13 +82,29 @@ export interface Explanation {
   mode: string;
 }
 
+export function apiUrl(path: string) {
+  const id =
+    typeof window === "undefined"
+      ? null
+      : new URLSearchParams(window.location.search).get("workspace_id");
+  return (
+    ((import.meta as ImportMeta & {env?:{VITE_API_BASE_PATH?:string}}).env?.VITE_API_BASE_PATH?.match(/^\/(?!\/)[A-Za-z0-9/_-]*$/)?.[0]?.replace(/\/$/,"") || "/api") +
+    path +
+    (id
+      ? (path.includes("?") ? "&" : "?") +
+        "workspace_id=" +
+        encodeURIComponent(id)
+      : "")
+  );
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
 ): Promise<T> {
   const file = body instanceof File;
-  const res = await fetch("/api" + path, {
+  const res = await fetch(apiUrl(path), {
     method,
     credentials: "same-origin",
     headers: {

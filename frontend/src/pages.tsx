@@ -1,7 +1,9 @@
+import { Allow, roles } from "./Permissions";
 import { useState } from "react";
 import { Download, FileUp, ArrowLeft, ArrowRight } from "lucide-react";
 import {
   api,
+  apiUrl,
   go,
   num,
   ruleName,
@@ -52,40 +54,44 @@ export function Captures() {
         name="PCAP analysis"
         description="Import an authorized capture and follow its processing status."
       />
-      <Panel title="Import capture">
-        <Form
-          label="Queue capture"
-          onDone={reload}
-          success="Capture accepted. Check its status below."
-          submit={async (f) => {
-            const file = f.get("file") as File;
-            if (!file.size) throw Error("Select a nonempty capture.");
-            if (file.size > 16 * 1024 * 1024)
-              throw Error("Capture exceeds 16 MiB.");
-            return api(
-              "/captures?name=" + encodeURIComponent(file.name),
-              "POST",
-              file,
-            );
-          }}
-        >
-          <label className="file-box">
-            <FileUp />
-            <span>Choose a classic PCAP file</span>
-            <small>Ethernet or raw IP · 16 MiB maximum · 100,000 frames</small>
-            <input
-              name="file"
-              type="file"
-              required
-              accept=".pcap,.cap,application/octet-stream"
-            />
-          </label>
-          <label className="check">
-            <input type="checkbox" required />I am authorized to analyze this
-            traffic.
-          </label>
-        </Form>
-      </Panel>
+      <Allow permission="captures.import">
+        <Panel title="Import capture">
+          <Form
+            label="Queue capture"
+            onDone={reload}
+            success="Capture accepted. Check its status below."
+            submit={async (f) => {
+              const file = f.get("file") as File;
+              if (!file.size) throw Error("Select a nonempty capture.");
+              if (file.size > 16 * 1024 * 1024)
+                throw Error("Capture exceeds 16 MiB.");
+              return api(
+                "/captures?name=" + encodeURIComponent(file.name),
+                "POST",
+                file,
+              );
+            }}
+          >
+            <label className="file-box">
+              <FileUp />
+              <span>Choose a classic PCAP file</span>
+              <small>
+                Ethernet or raw IP · 16 MiB maximum · 100,000 frames
+              </small>
+              <input
+                name="file"
+                type="file"
+                required
+                accept=".pcap,.cap,application/octet-stream"
+              />
+            </label>
+            <label className="check">
+              <input type="checkbox" required />I am authorized to analyze this
+              traffic.
+            </label>
+          </Form>
+        </Panel>
+      </Allow>
       <Panel title="Import history">
         <ErrorLine text={error} />
         {!data ? (
@@ -229,7 +235,11 @@ function Exports({ id }: { id: number }) {
   return (
     <div className="button-row">
       {["csv", "pdf"].map((fmt) => (
-        <a className="button" href={"/api/reports/" + id + "." + fmt} key={fmt}>
+        <a
+          className="button"
+          href={apiUrl("/reports/" + id + "." + fmt)}
+          key={fmt}
+        >
           <Download size={15} />
           {fmt.toUpperCase()} report
         </a>
@@ -266,57 +276,74 @@ export function AlertPage({ id }: { id: number }) {
           />
           <h3>Defensive investigation</h3>
           <p>{a.recommendation}</p>
-          <Exports id={id} />
+          <Allow permission="reports.export">
+            <Exports id={id} />
+          </Allow>
         </Panel>
-        <Panel title="Analyst disposition">
-          <Form
-            label="Save disposition"
-            onDone={reload}
-            submit={(f) =>
-              api("/alerts/" + id, "PATCH", {
-                expected: a.status,
-                status: f.get("status"),
-                note: f.get("note"),
-              })
-            }
-          >
-            <label>
-              Status
-              <select aria-label="Status" name="status" defaultValue={a.status}>
-                {["open", "acknowledged", "resolved"].map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Investigation note
-              <textarea name="note" maxLength={320} />
-            </label>
-          </Form>
-          {a.incident_id ? (
-            <button onClick={() => go("incident/" + a.incident_id)}>
-              Open incident #{a.incident_id}
-            </button>
-          ) : (
+        <Allow permission="alerts.manage">
+          <Panel title="Analyst disposition">
             <Form
-              label="Open incident"
-              submit={async (f) => {
-                const i = await api<Incident>("/incidents", "POST", {
-                  title: f.get("title"),
-                  alert_id: id,
-                });
-                go("incident/" + i.id);
-              }}
+              label="Save disposition"
+              onDone={reload}
+              submit={(f) =>
+                api("/alerts/" + id, "PATCH", {
+                  expected: a.status,
+                  status: f.get("status"),
+                  note: f.get("note"),
+                })
+              }
             >
               <label>
-                Incident title
-                <input name="title" required minLength={3} maxLength={140} />
+                Status
+                <select
+                  aria-label="Status"
+                  name="status"
+                  defaultValue={a.status}
+                >
+                  {["open", "acknowledged", "resolved"].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Investigation note
+                <textarea name="note" maxLength={320} />
               </label>
             </Form>
-          )}
-        </Panel>
+            {a.incident_id ? (
+              <button onClick={() => go("incident/" + a.incident_id)}>
+                Open incident #{a.incident_id}
+              </button>
+            ) : (
+              <Allow permission="incidents.manage">
+                <Form
+                  label="Open incident"
+                  submit={async (f) => {
+                    const i = await api<Incident>("/incidents", "POST", {
+                      title: f.get("title"),
+                      alert_id: id,
+                    });
+                    go("incident/" + i.id);
+                  }}
+                >
+                  <label>
+                    Incident title
+                    <input
+                      name="title"
+                      required
+                      minLength={3}
+                      maxLength={140}
+                    />
+                  </label>
+                </Form>
+              </Allow>
+            )}
+          </Panel>
+        </Allow>
       </div>
-      <ExplanationCard id={id} />
+      <Allow permission="ai.analyze">
+        <ExplanationCard id={id} />
+      </Allow>
       <Panel title="Analyst history">
         {a.history.length ? (
           a.history.map((h, i) => (
@@ -372,9 +399,18 @@ export function Incidents() {
   );
 }
 export function IncidentPage({ id }: { id: number }) {
-  const { data, error, reload } = useData<Incident & { alerts: Detail[] }>(
-    "/incidents/" + id,
-  );
+  const { data, error, reload } = useData<
+    Incident & {
+      alerts: Detail[];
+      signals: {
+        id: number;
+        rule: string;
+        src: string;
+        dst: string;
+        occurrences: number;
+      }[];
+    }
+  >("/incidents/" + id);
   if (!data) return <State error={error} loading={!error} />;
   return (
     <>
@@ -384,21 +420,32 @@ export function IncidentPage({ id }: { id: number }) {
       />
       <Panel title="Linked alerts">
         <SignalRows rows={data.alerts} />
-        <Form
-          label="Link alert"
-          onDone={reload}
-          submit={(f) =>
-            api("/incidents/" + id + "/alerts", "POST", {
-              alert_id: Number(f.get("aid")),
-            })
-          }
-        >
-          <label>
-            Related alert ID
-            <input name="aid" type="number" min={1} required />
-          </label>
-        </Form>
+        <Allow permission="incidents.manage">
+          <Form
+            label="Link alert"
+            onDone={reload}
+            submit={(f) =>
+              api("/incidents/" + id + "/alerts", "POST", {
+                alert_id: Number(f.get("aid")),
+              })
+            }
+          >
+            <label>
+              Related alert ID
+              <input name="aid" type="number" min={1} required />
+            </label>
+          </Form>
+        </Allow>
       </Panel>
+      {data.signals?.length > 0 && (
+        <Panel title="Linked telemetry">
+          {data.signals.map((s) => (
+            <p key={s.id}>
+              {s.rule} · {s.src} → {s.dst} · {s.occurrences} observations
+            </p>
+          ))}
+        </Panel>
+      )}
       <Panel title="Investigation timeline">
         {data.alerts
           .flatMap((a) => a.history)
@@ -629,6 +676,12 @@ export function ToolsPage({ reports }: { reports: boolean }) {
             : "Review observed evidence alongside clearly labeled hypotheses."
         }
       />
+      {reports && (
+        <Panel title="Workspace activity">
+          <a href={apiUrl("/workspace/report.csv")}>Download workspace CSV</a> ·{" "}
+          <a href={apiUrl("/workspace/report.pdf")}>Download workspace PDF</a>
+        </Panel>
+      )}
       <Panel title="Select an alert">
         {data?.length ? (
           <label>
@@ -661,7 +714,9 @@ export function ToolsPage({ reports }: { reports: boolean }) {
       {id &&
         (reports ? (
           <Panel title="Export investigation">
-            <Exports id={id} />
+            <Allow permission="reports.export">
+              <Exports id={id} />
+            </Allow>
           </Panel>
         ) : (
           <ExplanationCard key={id} id={id} />
@@ -687,6 +742,62 @@ export function Settings() {
         <>
           <div className="columns">
             <Panel title="Workspace accounts">
+              <Form
+                label="Add existing member"
+                onDone={reload}
+                submit={(f) =>
+                  api("/workspace/members", "POST", Object.fromEntries(f))
+                }
+              >
+                <label>
+                  Existing username
+                  <input name="username" required maxLength={64} />
+                </label>
+                <label>
+                  Workspace role
+                  <select name="role" defaultValue="analyst">
+                    {roles.map((role) => (
+                      <option key={role}>{role}</option>
+                    ))}
+                  </select>
+                </label>
+              </Form>
+              <Form
+                label="Apply membership change"
+                onDone={reload}
+                submit={(f) => {
+                  const name = String(f.get("target"));
+                  const role = String(f.get("change"));
+                  if (
+                    role === "revoke" &&
+                    !window.confirm("Revoke workspace access for " + name + "?")
+                  )
+                    throw Error("Revocation cancelled.");
+                  return api(
+                    "/workspace/members/" + encodeURIComponent(name),
+                    role === "revoke" ? "DELETE" : "PATCH",
+                    role === "revoke" ? {} : { role },
+                  );
+                }}
+              >
+                <label>
+                  Member
+                  <select name="target">
+                    {data.users.map((u) => (
+                      <option key={u.username}>{u.username}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  New access
+                  <select name="change">
+                    {roles.map((role) => (
+                      <option key={role}>{role}</option>
+                    ))}
+                    <option value="revoke">Revoke membership</option>
+                  </select>
+                </label>
+              </Form>
               {data.users.map((u) => (
                 <div className="health" key={u.username}>
                   <b>{u.username}</b>
@@ -720,9 +831,10 @@ export function Settings() {
                 </label>
                 <label>
                   Role
-                  <select name="role">
-                    <option>analyst</option>
-                    <option>administrator</option>
+                  <select name="role" defaultValue="analyst">
+                    {roles.map((role) => (
+                      <option key={role}>{role}</option>
+                    ))}
                   </select>
                 </label>
               </Form>

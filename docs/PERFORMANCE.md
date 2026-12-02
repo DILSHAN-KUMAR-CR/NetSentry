@@ -31,3 +31,7 @@ On PowerShell set `$env:PYTHONPATH="backend"` before the capacity check. The scr
 
 ## Further evaluation
 Repeat ten trials at each size on each deployment host. Separate cold and warm disk caches and record CPU, RAM, database version and background workload. Exercise IPv6 extensions, fragmented traffic, high-cardinality addresses, concurrent uploads up to queue capacity, corrupted final records, full spool storage and forced restarts. Monitor correctness first, then end-to-end latency, p95 API response, peak worker RSS, database growth and cleanup. Collect an independently labeled normal-traffic corpus before evaluating detection specificity.
+
+## Platform regression run
+
+The expanded platform processed 100,000 synthetic frames through a real loopback API, SQLite database and separate worker in 16.26 seconds on the Linux development executor. All frames were accounted for. Across 146 simultaneous overview polls, median response latency was 6.55 ms, p95 was 9.47 ms and maximum was 18.46 ms. This is one run with one polling client. The capacity of a cloud feed, concurrent document indexing and multiple tenants needs separate measurement on the deployment host.

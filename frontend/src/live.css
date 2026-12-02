@@ -1,0 +1,74 @@
+.live-page {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.live-grid,
+.live-kpis,
+.live-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 1rem;
+}
+.live-kpis div {
+  padding: 0.85rem;
+  border-left: 2px solid #116466;
+}
+.live-kpis strong,
+.live-kpis small {
+  display: block;
+}
+.live-kpis strong {
+  font-size: 1.55rem;
+}
+.live-actions,
+.live-page button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.live-actions {
+  flex-wrap: wrap;
+}
+.live-page details {
+  margin: 0.8rem 0;
+  overflow-wrap: anywhere;
+}
+.live-fields select,
+.live-fields input,
+.live-page select {
+  max-width: 100%;
+}
+.live-page label {
+  display: grid;
+  gap: 0.35rem;
+}
+.live-bars {
+  display: flex;
+  align-items: end;
+  height: 110px;
+  gap: 2px;
+  border-bottom: 1px solid #116466;
+}
+.live-bars i {
+  flex: 1;
+  min-width: 1px;
+  background: #116466;
+}
+.live-ranking {
+  padding: 0;
+  list-style: none;
+}
+.live-ranking li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem 0;
+  overflow-wrap: anywhere;
+}
+.live-page table {
+  white-space: nowrap;
+}
+.live-page p svg {
+  vertical-align: middle;
+}

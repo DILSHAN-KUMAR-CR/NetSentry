@@ -37,6 +37,33 @@ def capture_fk():
     return Column(ForeignKey("captures.id", ondelete="CASCADE"), nullable=False, index=True)
 
 
+class Workspace(Base):
+    __tablename__ = "workspaces"
+    id = pk()
+    name = label(100)
+
+
+class Membership(Base):
+    __tablename__ = "workspace_memberships"
+    workspace_id = Column(ForeignKey("workspaces.id"), primary_key=True)
+    user_id = Column(ForeignKey("users.id"), primary_key=True, index=True)
+    role = Column(String(16), nullable=False)
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('administrator','analyst','junior','auditor','viewer')", name="ck_workspace_member_role"
+        ),
+    )
+
+
+class WorkspaceRule(Base):
+    __tablename__ = "workspace_rules"
+    workspace_id = Column(ForeignKey("workspaces.id"), primary_key=True)
+    key = Column(ForeignKey("rules.key"), primary_key=True)
+    enabled = Column(Boolean, nullable=False)
+    threshold = Column(Integer, nullable=False)
+    __table_args__ = (CheckConstraint("threshold > 0"),)
+
+
 class Role(Base):
     __tablename__ = "roles"
     name = Column(String(16), primary_key=True)
@@ -69,7 +96,8 @@ class Capture(Base):
     __tablename__ = "captures"
     id = pk()
     name = label(160)
-    digest = Column(String(64), unique=True, nullable=False)
+    workspace_id = Column(ForeignKey("workspaces.id"), nullable=False, index=True)
+    digest = label(64)
     file_key = label(40)
     size = Column(Integer, nullable=False)
     created = stamp()
@@ -77,7 +105,10 @@ class Capture(Base):
     status = label(16)
     stats = Column(JSON, nullable=False, default=dict)
     error = Column(String(220))
-    __table_args__ = (CheckConstraint("status IN ('queued','processing','complete','failed')"),)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "digest", name="uq_workspace_capture_digest"),
+        CheckConstraint("status IN ('queued','processing','complete','failed')"),
+    )
 
 
 class Device(Base):
@@ -123,6 +154,7 @@ class Rule(Base):
 
 class Incident(Base):
     __tablename__ = "incidents"
+    workspace_id = Column(ForeignKey("workspaces.id"), nullable=False, index=True)
     id = pk()
     title = label(140)
     created = stamp()
@@ -160,6 +192,7 @@ class Action(Base):
 
 class Audit(Base):
     __tablename__ = "audit_events"
+    workspace_id = Column(ForeignKey("workspaces.id"), nullable=True, index=True)
     id = pk()
     user_id = Column(ForeignKey("users.id"))
     at = stamp()
@@ -169,6 +202,7 @@ class Audit(Base):
 
 class Intel(Base):
     __tablename__ = "intel"
+    workspace_id = Column(ForeignKey("workspaces.id"), primary_key=True)
     ip = Column(String(45), primary_key=True)
     at = stamp()
     result = Column(JSON, nullable=False)
@@ -176,6 +210,7 @@ class Intel(Base):
 
 class Setting(Base):
     __tablename__ = "settings"
+    workspace_id = Column(ForeignKey("workspaces.id"), primary_key=True)
     key = Column(String(64), primary_key=True)
     value = Column(JSON, nullable=False)
 
@@ -186,3 +221,156 @@ class PacketSample(Base):
     __tablename__ = "packet_samples"
     capture_id = Column(ForeignKey("captures.id", ondelete="CASCADE"), primary_key=True)
     headers = Column(JSON, nullable=False)
+
+
+class Asset(Base):
+    __tablename__ = "assets"
+    id = pk()
+    workspace_id = Column(ForeignKey("workspaces.id"), nullable=False, index=True)
+    name = label(100)
+    network = label(64)
+    classification = label(32)
+    provider = label(16)
+    resource = label(256)
+    __table_args__ = (UniqueConstraint("workspace_id", "network", "provider", "resource"),)
+
+
+class Sensor(Base):
+    __tablename__ = "sensors"
+    id = pk()
+    asset_id = Column(ForeignKey("assets.id"), nullable=False, index=True)
+    name = label(100)
+    secret_digest = Column(String(64), unique=True)
+    last_seen = Column(Float)
+    version = Column(String(64))
+    interface = label(128)
+    live = Column(Boolean, nullable=False, default=False)
+    revoked = Column(Boolean, nullable=False, default=False)
+
+
+class Telemetry(Base):
+    __tablename__ = "telemetry"
+    id = pk()
+    workspace_id = Column(ForeignKey("workspaces.id"), nullable=False, index=True)
+    asset_id = Column(ForeignKey("assets.id"))
+    sensor_id = Column(ForeignKey("sensors.id"))
+    source = label(32)
+    source_key = label(64)
+    observed = stamp()
+    src = label(45)
+    dst = label(45)
+    sport = Column(Integer)
+    dport = Column(Integer)
+    protocol = label(32)
+    byte_count = Column(BigInteger)
+    packets = Column(BigInteger)
+    direction = label(12)
+    resource = label(256)
+    evidence = Column(JSON, nullable=False)
+    __table_args__ = (UniqueConstraint("workspace_id", "source", "source_key"),)
+
+
+class Indicator(Base):
+    __tablename__ = "indicators"
+    id = pk()
+    workspace_id = Column(ForeignKey("workspaces.id"), nullable=False, index=True)
+    kind = label(10)
+    value = label(256)
+    confidence = Column(Integer, nullable=False)
+    expires = Column(Float, nullable=False)
+    source = label(160)
+    __table_args__ = (UniqueConstraint("workspace_id", "kind", "value"),)
+
+
+class Document(Base):
+    __tablename__ = "documents"
+    id = pk()
+    workspace_id = Column(ForeignKey("workspaces.id"), nullable=False, index=True)
+    owner_id = Column(ForeignKey("users.id"), nullable=False)
+    name = label(160)
+    collection = label(100)
+    classification = label(16)
+    allowed_roles = Column(JSON, nullable=False)
+    allowed_users = Column(JSON, nullable=False)
+    version = Column(Integer, nullable=False)
+    modified = stamp()
+
+
+class Chunk(Base):
+    __tablename__ = "document_chunks"
+    id = pk()
+    document_id = Column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    ordinal = Column(Integer, nullable=False)
+    content = Column(String(2600), nullable=False)
+    vector = Column(JSON, nullable=False)
+
+
+class InvestigationNote(Base):
+    __tablename__ = "ai_investigations"
+    id = pk()
+    workspace_id = Column(ForeignKey("workspaces.id"), nullable=False, index=True)
+    user_id = Column(ForeignKey("users.id"), nullable=False)
+    question = label(500)
+    cited_versions = Column(JSON, nullable=False)
+    subject = Column(JSON, nullable=False)
+    created = stamp()
+
+
+class TelemetrySignal(Base):
+    __tablename__ = "telemetry_signals"
+    id = pk()
+    workspace_id = Column(ForeignKey("workspaces.id"), nullable=False, index=True)
+    telemetry_id = Column(ForeignKey("telemetry.id"), nullable=False)
+    incident_id = Column(ForeignKey("incidents.id"))
+    rule = label(64)
+    stream = label(64)
+    src = label(45)
+    dst = label(45)
+    minute = Column(BigInteger, nullable=False)
+    occurrences = Column(Integer, nullable=False)
+    status = label(24)
+    severity = label(10)
+    confidence = label(10)
+    __table_args__ = (UniqueConstraint("workspace_id", "stream", "rule", "src", "dst", "minute"),)
+
+
+class Profile(Base):
+    __tablename__ = "user_profiles"
+    user_id = Column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    name = label(100)
+    email = label(254)
+
+
+class SensorAgent(Base):
+    __tablename__ = "sensor_agents"
+    sensor_id = Column(ForeignKey("sensors.id"), primary_key=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+    enrollment_digest = Column(String(64), unique=True)
+    expires = Column(Float)
+    inventory = Column(JSON, nullable=False, default=dict)
+    heartbeat = Column(Float)
+
+
+class LiveSession(Base):
+    __tablename__ = "live_sessions"
+    id = pk()
+    workspace_id = Column(ForeignKey("workspaces.id"), nullable=False, index=True)
+    sensor_id = Column(ForeignKey("sensors.id"), nullable=False, index=True)
+    # One physical capture per agent. NULL releases the slot while preserving history.
+    slot = Column(ForeignKey("sensors.id"), unique=True)
+    interface = label(192)
+    config = Column(JSON, nullable=False)
+    state = label(24)
+    created = stamp()
+    started = Column(Float)
+    ended = Column(Float)
+    confirmed = Column(Float)
+    sequence = Column(Integer, nullable=False, default=0)
+    packets = Column(BigInteger, nullable=False, default=0)
+    byte_count = Column(BigInteger, nullable=False, default=0)
+    dropped = Column(BigInteger, nullable=False, default=0)
+    observations = Column(Integer, nullable=False, default=0)
+    error = Column(String(128))
+
+
+Index("ix_telemetry_live_window", Telemetry.workspace_id, Telemetry.sensor_id, Telemetry.resource, Telemetry.id)

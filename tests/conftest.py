@@ -17,7 +17,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from netsentry.db import Session, engine
 from netsentry.main import app
-from netsentry.models import Base
+from netsentry.models import Base, Workspace, Membership
 from netsentry.security import create_user
 from netsentry.worker import seed
 
@@ -36,9 +36,12 @@ def client():
         for table in reversed(Base.metadata.sorted_tables):
             conn.execute(delete(table))
     with Session() as db:
+        db.add(Workspace(id=1, name="Legacy lab"))
+        db.flush()
         seed(db)
-        create_user(db, "admin", "test-password-local", "administrator")
-        create_user(db, "analyst", "test-password-local", "analyst")
+        admin = create_user(db, "admin", "test-password-local", "administrator")
+        analyst = create_user(db, "analyst", "test-password-local", "analyst")
+        db.add_all([Membership(workspace_id=1, user_id=u.id, role=u.role) for u in (admin, analyst)])
         db.commit()
     with TestClient(app, headers={"X-NetSentry-Request": "1"}) as c:
         yield c

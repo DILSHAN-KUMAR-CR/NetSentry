@@ -7,7 +7,7 @@ from filelock import FileLock
 from .logging_setup import configure
 from .config import DATA
 from .db import Session, audit
-from .models import Alert, Capture, Device, Flow, Rule, Setting, PacketSample
+from .models import Alert, Capture, Device, Flow, Rule, Setting, PacketSample, WorkspaceRule
 from .packets import CaptureError, parse
 from .rules import RULES, detect
 
@@ -18,10 +18,24 @@ def seed(db):
     create = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     rows = [{"key": k, "threshold": v.threshold, "enabled": True} for k, v in RULES.items()]
     db.execute(create(Rule).values(rows).on_conflict_do_nothing(index_elements=["key"]))
-    db.execute(
-        create(Setting).values(key="retention_days", value=30).on_conflict_do_nothing(index_elements=["key"])
-    )
+    seed_workspace(db, 1)
     db.commit()
+
+
+def seed_workspace(db, workspace_id):
+    create = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+    rows = [
+        {"workspace_id": workspace_id, "key": k, "threshold": v.threshold, "enabled": True}
+        for k, v in RULES.items()
+    ]
+    db.execute(
+        create(WorkspaceRule).values(rows).on_conflict_do_nothing(index_elements=["workspace_id", "key"])
+    )
+    db.execute(
+        create(Setting)
+        .values(workspace_id=workspace_id, key="retention_days", value=30)
+        .on_conflict_do_nothing(index_elements=["workspace_id", "key"])
+    )
 
 
 def process_one():
@@ -29,12 +43,18 @@ def process_one():
         job = db.scalar(select(Capture).where(Capture.status == "queued").order_by(Capture.id).limit(1))
         if job is None:
             return False
+        db.info["workspace_id"] = job.workspace_id
         job.status = "processing"
         db.commit()
         path = DATA / job.file_key
         try:
             result = parse(path)
-            settings = {r.key: (r.threshold, r.enabled) for r in db.scalars(select(Rule))}
+            settings = {
+                r.key: (r.threshold, r.enabled)
+                for r in db.scalars(
+                    select(WorkspaceRule).where(WorkspaceRule.workspace_id == job.workspace_id)
+                )
+            }
             alerts = detect(result.windows, settings)
             for model, rows in [
                 (Device, list(result.devices.values())),

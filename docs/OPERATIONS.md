@@ -2,6 +2,20 @@
 ## Startup
 Run migrations before creating accounts or starting native services. Compose migrates the database in the API container and starts the worker after the API health check passes. A new installation needs a local administrator. No initial password ships with the project.
 
+## Reset an existing administrator password
+
+Use an elevated, interactive local PowerShell, a trusted installation and the same data directory and database configuration as the API. Check that the project, virtual environment and configuration are under trusted control before executing elevated code. For the default Windows installation, open the project root and run:
+
+```powershell
+Set-Location 'C:\Users\ST\Desktop\projects\NetSentry'
+$env:PYTHONPATH = 'backend'
+.\.venv\Scripts\python.exe -m netsentry.cli reset-password admin
+```
+
+Type the new password twice at the hidden prompts. The CLI requires 12–256 characters and an existing administrator username. It uses the configured DATABASE_URL or the native SQLite default under NETSENTRY_DATA (var by default). A confirmed reset keeps the user ID and its investigation history, changes the Argon2id hash, revokes every session for that account, and records account.recover in one commit. Other users keep their sessions. Restarting the service is unnecessary for a reset. Sign in with the new password. An older local saved-password helper will still hold the previous password.
+
+An unknown account, insufficient OS privileges, a noninteractive terminal or a confirmation mismatch exits with an error and leaves the password intact. reset-admin is a compatible alias. The create-user command bootstraps a fresh database before opening registration to users.
+
 ## Imports
 The client posts raw bytes with an independently bounded stream. A queue capacity of 16, two simultaneous uploads, a 16 MiB file limit and a 100,000-frame budget protect a small lab installation. Each analysis also has a 20,000-entry limit for devices, flows and source-minute pairs. The reader checks a four-minute deadline every 128 frames. A queue at capacity returns 429. A processing failure records a reason and rolls back derived data. Re-upload a failed file to retry. The same SHA-256 after successful processing returns the existing import.
 
@@ -24,3 +38,7 @@ Use filesystem permissions and disk encryption appropriate for your lab, especia
 - **Port conflict**. Native Vite development proxies to 8765. For Compose set NETSENTRY_PORT to a free loopback port. In Docker the live counters describe the API container's network namespace.
 - **Low build space**. Multi-stage builds and PostgreSQL use additional space, particularly with Docker's VFS storage driver. Provision sufficient Docker storage for the stack.
 - **Enterprise CA**. The Dockerfile accepts an optional BuildKit secret named proxy_ca containing a locally trusted CA bundle for dependency installation. Keep TLS verification enabled.
+
+## Live sensor operations
+
+The [live monitoring guide](LIVE_MONITORING.md) covers DPAPI enrollment, task installation, health, bounded storage, credential rotation and Tailscale Serve.

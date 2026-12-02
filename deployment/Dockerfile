@@ -8,6 +8,7 @@ RUN --mount=type=bind,source=frontend,target=/source \
     mv dist /compiled-ui && cd / && rm -rf /ui /root/.npm
 
 FROM python:3.12-slim-bookworm
+ARG INSTALL_CLOUD_SDKS=false
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app/backend NETSENTRY_DATA=/data
 RUN --mount=type=bind,target=/source \
     --mount=type=bind,from=frontend,source=/compiled-ui,target=/compiled-ui \
@@ -15,6 +16,7 @@ RUN --mount=type=bind,target=/source \
     set -eu; \
     if [ -f /run/secrets/proxy_ca ]; then export PIP_CERT=/run/secrets/proxy_ca; fi; \
     pip install --no-cache-dir -r /source/backend/requirements.txt; \
+    if [ "$INSTALL_CLOUD_SDKS" = "true" ]; then pip install --no-cache-dir -r /source/backend/requirements-cloud.in; fi; \
     useradd --create-home --uid 10001 netsentry; \
     mkdir -p /data /app/frontend/dist; \
     cp -R /source/backend /app/ && cp /source/alembic.ini /app/; \

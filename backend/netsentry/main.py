@@ -7,7 +7,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
-from . import accounts, analysis_api, cases, enrichment, reports
+from . import (
+    accounts,
+    analysis_api,
+    cases,
+    enrichment,
+    reports,
+    workspaces,
+    inventory,
+    architecture,
+    live,
+    telemetry,
+    signals,
+    knowledge,
+    cloud,
+)
 from .config import MAX_BYTES
 from .db import Session
 from .worker import seed
@@ -23,7 +37,12 @@ async def lifespan(app):
 
 
 app = FastAPI(
-    title="NetSentry", version="1.0.0", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
+    title="NetSentry",
+    version="1.0.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=lifespan
 )
 log = logging.getLogger("netsentry.api")
 
@@ -46,7 +65,17 @@ async def protections(request: Request, call_next):
         ):
             return JSONResponse({"detail": "Same-origin client header required."}, status_code=403)
         raw = request.headers.get("content-length", "")
-        cap = MAX_BYTES if request.url.path == "/api/captures" else 16384
+        cap = (
+            MAX_BYTES
+            if request.url.path == "/api/captures"
+            else 524288
+            if request.url.path.startswith("/api/knowledge/documents")
+            else 65536
+            if request.url.path.startswith(
+                ("/api/sensor/telemetry", "/api/telemetry/import/", "/api/indicators/import")
+            )
+            else 16384
+        )
         if raw and (not raw.isdecimal() or len(raw) > 12 or int(raw) > cap):
             return JSONResponse({"detail": "Request exceeds its size limit."}, status_code=413)
         if request.url.path != "/api/captures" and not raw:
@@ -73,7 +102,21 @@ async def protections(request: Request, call_next):
     return response
 
 
-for module in (accounts, analysis_api, cases, enrichment, reports):
+for module in (
+    accounts,
+    analysis_api,
+    cases,
+    enrichment,
+    reports,
+    workspaces,
+    inventory,
+    architecture,
+    live,
+    telemetry,
+    signals,
+    knowledge,
+    cloud,
+):
     app.include_router(module.router)
 
 
@@ -85,7 +128,7 @@ def health():
 
 
 dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
-if dist.is_dir():
+if (dist / "assets").is_dir() and (dist / "index.html").is_file():
     app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
 
     @app.get("/")

@@ -27,4 +27,4 @@ def database():
 
 
 def audit(db, user_id, event, detail=""):
-    db.add(Audit(user_id=user_id, event=event, detail=detail))
+    db.add(Audit(workspace_id=db.info.get("workspace_id"), user_id=user_id, event=event, detail=detail))

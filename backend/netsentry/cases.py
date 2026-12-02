@@ -4,15 +4,23 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select, update
 from .analysis_api import alert_view, record
-from .db import audit, database
+from .signals import signal_view
+from .models import TelemetrySignal
+from .db import audit
 from .models import Action, Alert, Incident, User
+from .workspaces import require, scoped_db, wid, capture_ids
 from .security import current
 
 router = APIRouter(prefix="/api", dependencies=[Depends(current)])
 
 
 def lookup(db, model, key):
-    row = db.get(model, key)
+    if model is Alert:
+        row = db.scalar(select(Alert).where(Alert.id == key, Alert.capture_id.in_(capture_ids(db))))
+    elif model is Incident:
+        row = db.scalar(select(Incident).where(Incident.id == key, Incident.workspace_id == wid(db)))
+    else:
+        row = db.get(model, (wid(db), key))
     if row is None:
         raise HTTPException(404, "Record not found.")
     return row
@@ -35,9 +43,9 @@ def alerts(
     severity: str = "",
     status: str = "",
     offset: int = Query(0, ge=0),
-    db=Depends(database),
+    db=Depends(scoped_db),
 ):
-    stmt = select(Alert)
+    stmt = select(Alert).where(Alert.capture_id.in_(capture_ids(db)))
     if q:
         stmt = stmt.where(
             or_(
@@ -55,7 +63,7 @@ def alerts(
 
 
 @router.get("/alerts/{aid}")
-def alert_detail(aid: int, db=Depends(database)):
+def alert_detail(aid: int, db=Depends(scoped_db)):
     a = lookup(db, Alert, aid)
     history = db.execute(
         select(Action.at, Action.message, User.username)
@@ -66,11 +74,13 @@ def alert_detail(aid: int, db=Depends(database)):
     return {**alert_view(a), "history": [dict(r._mapping) for r in history]}
 
 
-@router.patch("/alerts/{aid}")
-def disposition(aid: int, body: Disposition, user=Depends(current), db=Depends(database)):
+@router.patch("/alerts/{aid}", dependencies=[Depends(require("alerts.manage"))])
+def disposition(aid: int, body: Disposition, user=Depends(current), db=Depends(scoped_db)):
     lookup(db, Alert, aid)
     changed = db.execute(
-        update(Alert).where(Alert.id == aid, Alert.status == body.expected).values(status=body.status)
+        update(Alert)
+        .where(Alert.capture_id.in_(capture_ids(db)), Alert.id == aid, Alert.status == body.expected)
+        .values(status=body.status)
     )
     if changed.rowcount != 1:
         raise HTTPException(409, "The alert changed. Refresh and try again.")
@@ -82,17 +92,23 @@ def disposition(aid: int, body: Disposition, user=Depends(current), db=Depends(d
 
 
 @router.get("/incidents")
-def incidents(offset: int = Query(0, ge=0), db=Depends(database)):
+def incidents(offset: int = Query(0, ge=0), db=Depends(scoped_db)):
     return [
         record(i, "id", "title", "created", "owner_id")
-        for i in db.scalars(select(Incident).order_by(Incident.id.desc()).offset(offset).limit(50))
+        for i in db.scalars(
+            select(Incident)
+            .where(Incident.workspace_id == wid(db))
+            .order_by(Incident.id.desc())
+            .offset(offset)
+            .limit(50)
+        )
     ]
 
 
-@router.post("/incidents", status_code=201)
-def open_case(body: NewIncident, user=Depends(current), db=Depends(database)):
+@router.post("/incidents", status_code=201, dependencies=[Depends(require("incidents.manage"))])
+def open_case(body: NewIncident, user=Depends(current), db=Depends(scoped_db)):
     lookup(db, Alert, body.alert_id)
-    i = Incident(title=body.title.strip(), owner_id=user.id, created=time.time())
+    i = Incident(workspace_id=wid(db), title=body.title.strip(), owner_id=user.id, created=time.time())
     db.add(i)
     db.flush()
     attach(db, i.id, body.alert_id, user.id, opened=True)
@@ -101,12 +117,24 @@ def open_case(body: NewIncident, user=Depends(current), db=Depends(database)):
 
 
 @router.get("/incidents/{iid}")
-def case_detail(iid: int, db=Depends(database)):
+def case_detail(iid: int, db=Depends(scoped_db)):
     incident = lookup(db, Incident, iid)
-    rows = db.scalars(select(Alert).where(Alert.incident_id == iid).order_by(Alert.id))
+    rows = db.scalars(
+        select(Alert)
+        .where(Alert.capture_id.in_(capture_ids(db)), Alert.incident_id == iid)
+        .order_by(Alert.id)
+    )
     return {
         **record(incident, "id", "title", "created", "owner_id"),
         "alerts": [alert_detail(a.id, db) for a in rows],
+        "signals": [
+            signal_view(s)
+            for s in db.scalars(
+                select(TelemetrySignal)
+                .where(TelemetrySignal.workspace_id == wid(db), TelemetrySignal.incident_id == iid)
+                .order_by(TelemetrySignal.id)
+            )
+        ],
     }
 
 
@@ -116,7 +144,9 @@ class LinkAlert(BaseModel):
 
 def attach(db, iid, aid, uid, opened=False):
     changed = db.execute(
-        update(Alert).where(Alert.id == aid, Alert.incident_id.is_(None)).values(incident_id=iid)
+        update(Alert)
+        .where(Alert.capture_id.in_(capture_ids(db)), Alert.id == aid, Alert.incident_id.is_(None))
+        .values(incident_id=iid)
     )
     if changed.rowcount != 1:
         raise HTTPException(409, "This alert already belongs to an incident.")
@@ -125,8 +155,8 @@ def attach(db, iid, aid, uid, opened=False):
     audit(db, uid, "incident.open" if opened else "incident.link", f"Incident {iid} / alert {aid}")
 
 
-@router.post("/incidents/{iid}/alerts")
-def link_alert(iid: int, body: LinkAlert, user=Depends(current), db=Depends(database)):
+@router.post("/incidents/{iid}/alerts", dependencies=[Depends(require("incidents.manage"))])
+def link_alert(iid: int, body: LinkAlert, user=Depends(current), db=Depends(scoped_db)):
     lookup(db, Incident, iid)
     lookup(db, Alert, body.alert_id)
     attach(db, iid, body.alert_id, user.id)

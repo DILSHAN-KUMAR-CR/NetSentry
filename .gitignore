@@ -13,3 +13,8 @@ test-results/
 *.pcap
 *.pcapng
 !datasets/observatory.pcap
+
+.env.*
+!.env.example
+
+.vscode/

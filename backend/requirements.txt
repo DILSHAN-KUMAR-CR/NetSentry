@@ -91,5 +91,7 @@ typing-inspection==0.4.5
     # via
     #   fastapi
     #   pydantic
+websockets==16.0
 uvicorn==0.54.0
     # via -r backend/requirements.in
+pypdf==6.21.4

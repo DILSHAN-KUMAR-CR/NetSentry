@@ -10,9 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import distinct, func, select
 from sqlalchemy.exc import IntegrityError
 from .config import DATA, MAX_BYTES
-from .db import audit, database
+from .db import audit
 from .models import Alert, Capture, Device, Flow, Incident, PacketSample
 from .packets import HEADER_LIMIT, CaptureError, header
+from .workspaces import require, scoped_db, wid, capture_ids
 from .security import current
 
 router = APIRouter(prefix="/api", dependencies=[Depends(current)])
@@ -50,20 +51,24 @@ def worker_status():
     return "online" if beat.exists() and time.time() - beat.stat().st_mtime < 300 else "unavailable"
 
 
-@router.post("/captures", status_code=202)
+@router.post("/captures", status_code=202, dependencies=[Depends(require("captures.import"))])
 async def upload(
     request: Request,
     response: Response,
     name: str = Query(min_length=1, max_length=160),
     user=Depends(current),
-    db=Depends(database),
+    db=Depends(scoped_db),
 ):
     if request.headers.get("content-type", "").split(";")[0] != "application/octet-stream":
         raise HTTPException(415, "Send a classic PCAP as application/octet-stream.")
     if upload_slots.locked():
         raise HTTPException(429, "Both upload slots are in use. Retry shortly.")
     async with upload_slots:
-        count = db.scalar(select(func.count(Capture.id)).where(Capture.status.in_(["queued", "processing"])))
+        count = db.scalar(
+            select(func.count(Capture.id)).where(
+                Capture.workspace_id == wid(db), Capture.status.in_(["queued", "processing"])
+            )
+        )
         if count >= 16:
             raise HTTPException(429, "The analysis queue is full.")
         key = uuid.uuid4().hex + ".spool"
@@ -85,7 +90,9 @@ async def upload(
                 except CaptureError as exc:
                     raise HTTPException(422, str(exc)) from exc
             digest = h.hexdigest()
-            existing = db.scalar(select(Capture).where(Capture.digest == digest))
+            existing = db.scalar(
+                select(Capture).where(Capture.workspace_id == wid(db), Capture.digest == digest)
+            )
             if existing and existing.status != "failed":
                 response.status_code = 200
                 return capture_view(existing)
@@ -99,7 +106,13 @@ async def upload(
                     "".join(c for c in PureWindowsPath(name).name if c.isprintable())[:160] or "capture.pcap"
                 )
                 job = Capture(
-                    name=safe_name, digest=digest, size=size, uploader=user.id, status="queued", file_key=key
+                    workspace_id=wid(db),
+                    name=safe_name,
+                    digest=digest,
+                    size=size,
+                    uploader=user.id,
+                    status="queued",
+                    file_key=key,
                 )
                 db.add(job)
             try:
@@ -108,7 +121,9 @@ async def upload(
                 db.commit()
             except IntegrityError:
                 db.rollback()
-                existing = db.scalar(select(Capture).where(Capture.digest == digest))
+                existing = db.scalar(
+                    select(Capture).where(Capture.workspace_id == wid(db), Capture.digest == digest)
+                )
                 if existing is None:
                     raise
                 response.status_code = 200
@@ -121,15 +136,21 @@ async def upload(
 
 
 @router.get("/captures")
-def captures(offset: int = Query(0, ge=0), db=Depends(database)):
+def captures(offset: int = Query(0, ge=0), db=Depends(scoped_db)):
     return [
         capture_view(c)
-        for c in db.scalars(select(Capture).order_by(Capture.id.desc()).offset(offset).limit(50))
+        for c in db.scalars(
+            select(Capture)
+            .where(Capture.workspace_id == wid(db))
+            .order_by(Capture.id.desc())
+            .offset(offset)
+            .limit(50)
+        )
     ]
 
 
 @router.get("/devices")
-def devices(offset: int = Query(0, ge=0), q: str = Query("", max_length=100), db=Depends(database)):
+def devices(offset: int = Query(0, ge=0), q: str = Query("", max_length=100), db=Depends(scoped_db)):
     stmt = (
         select(
             Device.ip,
@@ -139,7 +160,7 @@ def devices(offset: int = Query(0, ge=0), q: str = Query("", max_length=100), db
             func.count(Device.id).label("captures"),
             func.max(Device.mac).label("observed_mac"),
         )
-        .where(Device.ip.contains(q, autoescape=True))
+        .where(Device.capture_id.in_(capture_ids(db)), Device.ip.contains(q, autoescape=True))
         .group_by(Device.ip)
         .order_by(func.sum(Device.packets).desc(), Device.ip)
         .offset(offset)
@@ -149,8 +170,14 @@ def devices(offset: int = Query(0, ge=0), q: str = Query("", max_length=100), db
 
 
 @router.get("/flows")
-def flows(offset: int = Query(0, ge=0), db=Depends(database)):
-    rows = db.scalars(select(Flow).order_by(Flow.last_seen.desc(), Flow.id).offset(offset).limit(50))
+def flows(offset: int = Query(0, ge=0), db=Depends(scoped_db)):
+    rows = db.scalars(
+        select(Flow)
+        .where(Flow.capture_id.in_(capture_ids(db)))
+        .order_by(Flow.last_seen.desc(), Flow.id)
+        .offset(offset)
+        .limit(50)
+    )
     return [
         record(
             f,
@@ -173,7 +200,9 @@ def flows(offset: int = Query(0, ge=0), db=Depends(database)):
 
 
 @router.get("/host")
-def host():
+def host(db=Depends(scoped_db)):
+    if wid(db) != 1:
+        raise HTTPException(404, "No host telemetry configured for this workspace.")
     counters = psutil.net_io_counters()
     if counters is None:
         raise HTTPException(503, "Host interface counters unavailable.")
@@ -187,9 +216,14 @@ def host():
 
 
 @router.get("/overview")
-def overview(db=Depends(database)):
+def overview(db=Depends(scoped_db)):
     completed = list(
-        db.scalars(select(Capture).where(Capture.status == "complete").order_by(Capture.id.desc()).limit(30))
+        db.scalars(
+            select(Capture)
+            .where(Capture.workspace_id == wid(db), Capture.status == "complete")
+            .order_by(Capture.id.desc())
+            .limit(30)
+        )
     )
     ids = [c.id for c in completed]
     protocols = Counter()
@@ -229,7 +263,7 @@ def overview(db=Depends(database)):
         "open_alerts": db.scalar(
             select(func.count(Alert.id)).where(Alert.capture_id.in_(ids), Alert.status != "resolved")
         ),
-        "incidents": db.scalar(select(func.count(Incident.id))),
+        "incidents": db.scalar(select(func.count(Incident.id)).where(Incident.workspace_id == wid(db))),
         "protocols": protocols,
         "severity": severity,
         "traffic": compact(trend),
@@ -237,7 +271,9 @@ def overview(db=Depends(database)):
         "recent": [alert_view(a) for a in signals],
         "worker": worker_status(),
         "queued": db.scalar(
-            select(func.count(Capture.id)).where(Capture.status.in_(["processing", "queued"]))
+            select(func.count(Capture.id)).where(
+                Capture.workspace_id == wid(db), Capture.status.in_(["processing", "queued"])
+            )
         ),
     }
 
@@ -254,8 +290,8 @@ def compact(counts, limit=60):
 
 
 @router.get("/captures/{cid}/packets")
-def inspect_packets(cid: int, db=Depends(database)):
-    capture = db.get(Capture, cid)
+def inspect_packets(cid: int, db=Depends(scoped_db)):
+    capture = db.scalar(select(Capture).where(Capture.id == cid, Capture.workspace_id == wid(db)))
     if capture is None:
         raise HTTPException(404, "Capture not found.")
     sample = db.get(PacketSample, cid)
@@ -267,3 +303,11 @@ def inspect_packets(cid: int, db=Depends(database)):
         "available": sample is not None,
         "packets": sample.headers if sample else [],
     }
+
+
+@router.get("/captures/{cid}")
+def capture_detail(cid: int, db=Depends(scoped_db)):
+    capture = db.scalar(select(Capture).where(Capture.id == cid, Capture.workspace_id == wid(db)))
+    if capture is None:
+        raise HTTPException(404, "Capture not found.")
+    return capture_view(capture)

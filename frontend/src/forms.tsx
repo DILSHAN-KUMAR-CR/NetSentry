@@ -7,12 +7,14 @@ export function Form({
   label,
   success,
   onDone,
+  secondary,
 }: {
   children: ReactNode;
   submit: (f: FormData) => Promise<unknown>;
   label: string;
   success?: string;
   onDone?: () => void;
+  secondary?: { label: string; run: () => void };
 }) {
   const [busy, set] = useState(false),
     [error, fail] = useState(""),
@@ -40,6 +42,11 @@ export function Form({
       <button className="primary" disabled={busy}>
         {busy ? "Working…" : label}
       </button>
+      {secondary && (
+        <button type="button" disabled={busy} onClick={secondary.run}>
+          {secondary.label}
+        </button>
+      )}
       {msg && <Notice>{msg}</Notice>}
     </form>
   );

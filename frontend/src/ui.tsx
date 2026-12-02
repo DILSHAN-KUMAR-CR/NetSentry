@@ -9,17 +9,20 @@ import {
   Layers3,
   ArrowUpRight,
   Radio,
-  ShieldCheck,
 } from "lucide-react";
 import { go, num, ruleName, useData, type Overview, type Signal } from "./api";
-export function Brand() {
+import mark from "./art/mark.svg";
+export function Brand({ onHome }: { onHome?: () => void } = {}) {
   return (
-    <div className="brand">
-      <span className="brandmark">
-        <ShieldCheck size={24} />
-      </span>
+    <a
+      className="brand"
+      href="#home"
+      onClick={onHome}
+      aria-label="NetSentry Home"
+    >
+      <img src={mark} alt="" width={37} height={37} />
       Net<span>Sentry</span>
-    </div>
+    </a>
   );
 }
 export function Notice({ children }: { children: ReactNode }) {
@@ -47,6 +50,13 @@ export function State({
   if (loading)
     return (
       <p className="state" role="status">
+        <img
+          className="loading-mark"
+          src={mark}
+          width={22}
+          height={22}
+          alt=""
+        />{" "}
         Loading workspace data…
       </p>
     );

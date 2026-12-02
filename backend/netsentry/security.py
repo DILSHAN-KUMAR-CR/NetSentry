@@ -3,6 +3,8 @@ import secrets
 import time
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from fastapi import Depends, HTTPException, Request
 from .db import database
 from .models import Role, SessionToken, User
@@ -37,8 +39,8 @@ def admin(user=Depends(current)):
 
 def create_user(db, username, password, role):
     if not db.get(Role, role):
-        db.add(Role(name=role))
-        db.flush()
+        insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+        db.execute(insert(Role).values(name=role).on_conflict_do_nothing(index_elements=["name"]))
     user = User(username=username, password_hash=hasher.hash(password), role=role)
     db.add(user)
     db.flush()

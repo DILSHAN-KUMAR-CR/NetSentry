@@ -227,3 +227,4 @@ uvicorn==0.54.0
     # via
     #   -c backend/requirements.txt
     #   -r tests/../backend/requirements.in
+pypdf==6.21.4

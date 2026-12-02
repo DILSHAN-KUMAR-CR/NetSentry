@@ -10,8 +10,9 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from .cases import lookup
-from .db import audit, database
+from .db import audit
 from .models import Alert, Intel, Setting
+from .workspaces import require, scoped_db, wid
 from .security import current
 
 router = APIRouter(prefix="/api", dependencies=[Depends(current)])
@@ -76,8 +77,8 @@ async def get_json(method, url, **kwargs):
             return json.loads(content)
 
 
-@router.post("/alerts/{aid}/explain")
-async def explain(aid: int, body: Consent, user=Depends(current), db=Depends(database)):
+@router.post("/alerts/{aid}/explain", dependencies=[Depends(require("ai.analyze"))])
+async def explain(aid: int, body: Consent, user=Depends(current), db=Depends(scoped_db)):
     alert = lookup(db, Alert, aid)
     result = explanation(alert)
     if not body.external:
@@ -110,8 +111,8 @@ async def explain(aid: int, body: Consent, user=Depends(current), db=Depends(dat
     return result
 
 
-@router.post("/intelligence/{ip}")
-async def reputation(ip: str, body: Consent, user=Depends(current), db=Depends(database)):
+@router.post("/intelligence/{ip}", dependencies=[Depends(require("intel.lookup"))])
+async def reputation(ip: str, body: Consent, user=Depends(current), db=Depends(scoped_db)):
     try:
         address = ipaddress.ip_address(ip)
     except ValueError as exc:
@@ -129,14 +130,14 @@ async def reputation(ip: str, body: Consent, user=Depends(current), db=Depends(d
     if not body.external or not public or not os.getenv("ABUSEIPDB_KEY"):
         return base
     async with intel_lock:
-        cached = db.get(Intel, ip)
+        cached = db.get(Intel, (wid(db), ip))
         if cached and cached.at > time.time() - 86400:
             return {**cached.result, "source": "AbuseIPDB (cached)"}
-        last = db.get(Setting, "intel_next")
+        last = db.get(Setting, (wid(db), "intel_next"))
         if last and last.value > time.time():
             return {**base, "note": "Provider cooldown active. Local classification returned."}
         if last is None:
-            last = Setting(key="intel_next", value=0)
+            last = Setting(workspace_id=wid(db), key="intel_next", value=0)
             db.add(last)
         last.value = time.time() + 15
         audit(db, user.id, "intel.request", "One approved public IP")
@@ -152,7 +153,7 @@ async def reputation(ip: str, body: Consent, user=Depends(current), db=Depends(d
             if not 0 <= score <= 100:
                 raise ValueError("Invalid score")
             result = {**base, "source": "AbuseIPDB", "score": score}
-            db.merge(Intel(ip=ip, at=time.time(), result=result))
+            db.merge(Intel(workspace_id=wid(db), ip=ip, at=time.time(), result=result))
             db.commit()
             return result
         except httpx.HTTPStatusError as exc:
@@ -162,3 +163,57 @@ async def reputation(ip: str, body: Consent, user=Depends(current), db=Depends(d
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
             pass
         return {**base, "note": "Provider unavailable. Local classification returned."}
+
+
+@router.post("/indicators/{key}/enrich")
+async def indicator_context(
+    key: int, body: Consent, user=Depends(require("intel.lookup")), db=Depends(scoped_db)
+):
+    from sqlalchemy import select
+    from urllib.parse import quote
+    from .models import Indicator
+
+    row = db.scalar(select(Indicator).where(Indicator.id == key, Indicator.workspace_id == wid(db)))
+    if not row:
+        raise HTTPException(404, "Indicator not found.")
+    result = {
+        "kind": row.kind,
+        "source": row.source,
+        "confidence": row.confidence,
+        "expires": row.expires,
+        "expired": row.expires <= time.time(),
+        "provider": "local",
+        "verdict_counts": None,
+    }
+    if not body.external:
+        return result
+    if row.kind == "ip":
+        result["ip_reputation"] = await reputation(row.value, body, user, db)
+        return result
+    if row.kind == "domain" and (
+        "." not in row.value
+        or row.value.endswith(
+            (".local", ".internal", ".localhost", ".test", ".invalid", ".example", ".home.arpa")
+        )
+    ):
+        raise HTTPException(422, "Local domain enrichment is restricted to offline context.")
+    token = os.getenv("VIRUSTOTAL_API_KEY")
+    if not token:
+        return {**result, "provider": "VirusTotal unconfigured"}
+    category = "domains" if row.kind == "domain" else "files"
+    audit(db, user.id, "intel.external", f"VirusTotal / {row.kind} / indicator {row.id}")
+    db.commit()
+    try:
+        data = await get_json(
+            "GET",
+            "https://www.virustotal.com/api/v3/" + category + "/" + quote(row.value, safe=""),
+            headers={"x-apikey": token},
+        )
+        counts = data["data"]["attributes"]["last_analysis_stats"]
+        result["verdict_counts"] = {
+            k: int(counts[k]) for k in ("malicious", "suspicious", "harmless", "undetected") if k in counts
+        }
+        result["provider"] = "VirusTotal"
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        result["provider"] = "VirusTotal unavailable"
+    return result
