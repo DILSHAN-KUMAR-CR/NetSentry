@@ -35,7 +35,7 @@ Use filesystem permissions and disk encryption appropriate for your lab, especia
 - **Empty inventory**. Import must finish and contain decodable IP traffic. Offline device observations do not prove current reachability.
 - **Unexpected alert**. Check the numerator, direction, threshold and UTC minute against a service schedule. Tune the rule for future imports. Existing evidence preserves its original threshold.
 - **No external enrichment**. Local results work without keys. A public address, an enabled provider and explicit per-request consent are required before disclosure. A provider error returns a labeled fallback.
-- **Port conflict**. Native Vite development proxies to 8765. For Compose set NETSENTRY_PORT to a free loopback port. In Docker the live counters describe the API container's network namespace.
+- **Port conflict**. Native Vite development proxies to 8765. For Compose set NETSENTRY_PORT to a free loopback port. The managed Windows sensor expects its native API on 127.0.0.1:8765. A separate Compose stack uses its own database. For address checks and phone troubleshooting, see [deployment networking](NETWORK_ACCESS.md).
 - **Low build space**. Multi-stage builds and PostgreSQL use additional space, particularly with Docker's VFS storage driver. Provision sufficient Docker storage for the stack.
 - **Enterprise CA**. The Dockerfile accepts an optional BuildKit secret named proxy_ca containing a locally trusted CA bundle for dependency installation. Keep TLS verification enabled.
 

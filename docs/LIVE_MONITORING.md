@@ -29,7 +29,11 @@ The agent polls roughly every two seconds. A session loses its lease after 20 se
 
 Each session stops at its configured row limit (default 5,000, maximum 20,000). There is no raw-PCAP spool or raw-file rotation. Stop-on-full preserves the existing history. The workspace retention CLI previews eligible live telemetry as well as captures; explicit confirmation is required to purge. Rows referenced by signals are held for investigation. Session counters remain historical after retention. These are row budgets, not a guarantee of disk usage. Run retention as part of operator maintenance.
 
-## Private phone access
+## Phone on the same Wi-Fi
+
+Open the host’s private HTTPS URL after configuring the [trusted LAN listener, certificate and client firewall rule](NETWORK_ACCESS.md#trusted-lan-and-same-wi-fi-phone). The phone signs in through that URL. The laptop sensor continues sending its own requests to loopback.
+
+## Private phone access away from home
 
 Install the official Tailscale clients on Windows and the phone, sign both into the intended private tailnet, restrict access to the intended users/devices, and enable MagicDNS and HTTPS certificates in that tailnet. Keep NetSentry bound to 127.0.0.1:8765. Use **Serve**, which is private to the tailnet. Do not enable Funnel or add router port forwarding.
 

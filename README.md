@@ -6,6 +6,19 @@ NetSentry turns authorized, offline PCAPs into a searchable endpoint inventory, 
 
 ![Security overview captured from the running application after importing the bundled PCAP](docs/screenshots/overview.png)
 
+## Where to open NetSentry
+
+**Local only is the default.** Open `http://127.0.0.1:8765` on the computer running NetSentry. On a phone, that address refers to the phone. In a VM, it refers to the guest.
+
+| Deployment | How to connect |
+| --- | --- |
+| Windows, Kali/Linux or Docker on one machine | Use the local setup below and open the loopback URL on that machine. |
+| Authorized phone on the same Wi-Fi | Explicitly configure private HTTPS on the host’s current Wi-Fi IPv4, restrict ingress to the phone, then sign in at `https://<host-private-IPv4>:8443/`. The API and laptop sensor can continue using loopback. |
+| Isolated VM lab | Use a browser in the guest, or allow only the host or an approved lab peer through the guest’s host-only HTTPS entry point. |
+| Authorized phone away from home | Use the separately configured private tailnet HTTPS URL. The laptop must remain online. |
+
+The deployment guide includes IP discovery, PowerShell and Linux firewall examples, a Docker override, certificate requirements, phone verification and rollback. [Local, LAN and isolated-lab procedures](docs/NETWORK_ACCESS.md) · [Private Tailscale access](docs/LIVE_MONITORING.md#private-phone-access-away-from-home)
+
 ## Run locally with Docker Compose
 
 Requires Docker Engine or Docker Desktop with the Compose plugin. On Windows, use Linux containers. Open a terminal in the repository root.
@@ -57,11 +70,11 @@ python -m netsentry.cli create-user admin
 python -m uvicorn netsentry.main:app --host 127.0.0.1 --port 8765 --no-access-log
 ```
 
-In a second terminal, run `PYTHONPATH=backend .venv/bin/python -m netsentry.worker`. Use the same local URL as Compose. The development frontend can also run via `npm --prefix frontend run dev` and proxies API requests to port 8765. Offline parsing does not require elevated privileges or network capture drivers.
+In a second terminal, run `PYTHONPATH=backend .venv/bin/python -m netsentry.worker`. Open the same loopback URL as Compose in a browser on the Linux host or inside the Kali guest. The development frontend can also run via `npm --prefix frontend run dev` and proxies API requests to port 8765. Offline parsing does not require elevated privileges or network capture drivers.
 
 ## Register and sign in
 
-Open the console and choose **Create account**. Enter a username (1–64 letters, digits, underscores, periods or hyphens) and a password of 12–256 characters. Confirm it and choose **Register**. On success the sign-in screen keeps the username and clears both password fields. After sign-in, create a workspace or ask its administrator to add your username. The workspace button in the sidebar opens the selector. Existing users retain their memberships in Legacy lab. See [workspace migration and recovery](docs/WORKSPACES.md). Keep the service on loopback.
+Open the console and choose **Create account**. Enter a username (1–64 letters, digits, underscores, periods or hyphens) and a password of 12–256 characters. Confirm it and choose **Register**. On success the sign-in screen keeps the username and clears both password fields. With automatic laptop enrollment enabled, self-registration creates a private lab. On a default installation, create a workspace after sign-in or ask its administrator to add your username. The workspace button in the sidebar opens the selector. Existing users retain their memberships in Legacy lab. See [workspace migration and recovery](docs/WORKSPACES.md).
 
 For an existing administrator, use the interactive local reset procedure in [Operations](docs/OPERATIONS.md). It records the change and revokes all sessions for that administrator. The original lab uses port 8765. Start its API and worker in the two native terminals described above. An existing, migrated installation can skip the installation and account creation steps.
 
@@ -94,4 +107,4 @@ See [Console and Network Architecture](docs/CONSOLE.md) for the redesigned Home,
 
 ## Website-controlled capture
 
-Open Network monitoring in the selected workspace. Follow the [live monitoring guide](docs/LIVE_MONITORING.md) for one-time Windows sensor enrollment and private phone access.
+Open Network monitoring in the selected workspace. Follow the [live monitoring guide](docs/LIVE_MONITORING.md) for Windows sensor enrollment, capture controls and private remote access. For a phone on the same Wi-Fi, use the [trusted LAN procedure](docs/NETWORK_ACCESS.md#trusted-lan-and-same-wi-fi-phone).
