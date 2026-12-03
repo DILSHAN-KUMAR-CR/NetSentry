@@ -21,8 +21,11 @@ def test_assets_sensor_and_telemetry(signed):
     assert c.post("/api/sensor/heartbeat", json={"version": "1"}).status_code == 401
     from fastapi.testclient import TestClient
     from netsentry.main import app
+
     with TestClient(app, headers={"X-NetSentry-Request": "1"}) as agent:
-        token = agent.post("/api/sensor/exchange", headers={"Authorization": "Bearer " + s["token"]}, json={}).json()["token"]
+        token = agent.post(
+            "/api/sensor/exchange", headers={"Authorization": "Bearer " + s["token"]}, json={}
+        ).json()["token"]
     h = {"Authorization": "Bearer " + token}
     assert c.post("/api/sensor/heartbeat", headers=h, json={"version": "1"}).status_code == 200
     assert c.get("/api/sensors").json()[0]["status"] == "online"

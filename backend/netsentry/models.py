@@ -373,4 +373,6 @@ class LiveSession(Base):
     error = Column(String(128))
 
 
-Index("ix_telemetry_live_window", Telemetry.workspace_id, Telemetry.sensor_id, Telemetry.resource, Telemetry.id)
+Index(
+    "ix_telemetry_live_window", Telemetry.workspace_id, Telemetry.sensor_id, Telemetry.resource, Telemetry.id
+)

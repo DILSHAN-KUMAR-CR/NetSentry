@@ -51,13 +51,19 @@ def main():
                 & (Capture.created < cutoff)
                 & Capture.status.in_(["complete", "failed"])
             )
-            live_eligible = ((Telemetry.workspace_id == args.workspace) & (Telemetry.source == "sensor")
-                             & Telemetry.resource.startswith("live:") & (Telemetry.observed < cutoff)
-                             & ~select(TelemetrySignal.id).where(TelemetrySignal.telemetry_id == Telemetry.id).exists())
+            live_eligible = (
+                (Telemetry.workspace_id == args.workspace)
+                & (Telemetry.source == "sensor")
+                & Telemetry.resource.startswith("live:")
+                & (Telemetry.observed < cutoff)
+                & ~select(TelemetrySignal.id).where(TelemetrySignal.telemetry_id == Telemetry.id).exists()
+            )
             print(
                 json.dumps(
                     {
-                        "eligible_live_records": db.scalar(select(func.count(Telemetry.id)).where(live_eligible)),
+                        "eligible_live_records": db.scalar(
+                            select(func.count(Telemetry.id)).where(live_eligible)
+                        ),
                         "eligible_captures": db.scalar(select(func.count(Capture.id)).where(eligible)),
                         "confirmed": args.confirm,
                     }

@@ -73,7 +73,7 @@ def run(base, user, password, folder):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=folder / "mobile.png", full_page=True)
         page.get_by_role("button", name="Toggle navigation").click()
-        page.get_by_role("link", name="Open profile for "+user).click()
+        page.get_by_role("link", name="Open profile for " + user).click()
         page.get_by_role("button", name="Sign out").click()
         expect(page.get_by_role("heading", name="Workspace sign in")).to_be_visible()
         assert not errors, errors

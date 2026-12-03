@@ -53,8 +53,11 @@ def test_real_topology_and_roles(signed):
     event = {"event_id": "e", "observed": 120, "src": "2001:db8::2", "dst": "2001:db8::3", "protocol": "TCP"}
     from fastapi.testclient import TestClient
     from netsentry.main import app
+
     with TestClient(app, headers={"X-NetSentry-Request": "1"}) as agent:
-        token = agent.post("/api/sensor/exchange", headers={"Authorization": "Bearer " + s["token"]}, json={}).json()["token"]
+        token = agent.post(
+            "/api/sensor/exchange", headers={"Authorization": "Bearer " + s["token"]}, json={}
+        ).json()["token"]
     h = {"Authorization": "Bearer " + token}
     c.post("/api/sensor/heartbeat", headers=h, json={"version": "fixture"}).raise_for_status()
     c.post("/api/sensor/telemetry", headers=h, json={"events": [event]}).raise_for_status()

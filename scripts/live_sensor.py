@@ -159,7 +159,9 @@ class Capture:
         self.ready.clear()
         filter_expr = {"all": None, "icmp": "icmp or icmp6", "tcp": "tcp", "udp": "udp"}[cfg["protocol"]]
         identity = hashlib.sha256(session["interface"].casefold().encode()).hexdigest()
-        self.interface_lock = FileLock(Path(tempfile.gettempdir()) / ("netsentry-adapter-" + identity + ".lock"), timeout=0)
+        self.interface_lock = FileLock(
+            Path(tempfile.gettempdir()) / ("netsentry-adapter-" + identity + ".lock"), timeout=0
+        )
         self.interface_lock.acquire()
         self.sniffer = AsyncSniffer(
             iface=session["interface"],
@@ -229,7 +231,11 @@ class AgentLink:
                     self.capture.stop()
                     status = "error"
                     error = (
-                        "interface busy" if isinstance(exc, Timeout) else "interface unavailable" if isinstance(exc, ValueError) else "capture failed"
+                        "interface busy"
+                        if isinstance(exc, Timeout)
+                        else "interface unavailable"
+                        if isinstance(exc, ValueError)
+                        else "capture failed"
                     )
                 events, dropped = self.capture.window.drain() if self.capture.window else ([], 0)
                 self.pending = (
@@ -248,10 +254,16 @@ class AgentLink:
 
 
 def health_status(inventory, available, started, link):
-    return dict(hostname=socket.gethostname()[:128], os=platform.system(), version="2.1",
-                interfaces=inventory, capture_available=available, uptime=int(time.monotonic()-started),
-                processing_errors=link.capture.window.errors if link.capture.window else 0,
-                rss_bytes=psutil.Process().memory_info().rss)
+    return dict(
+        hostname=socket.gethostname()[:128],
+        os=platform.system(),
+        version="2.1",
+        interfaces=inventory,
+        capture_available=available,
+        uptime=int(time.monotonic() - started),
+        processing_errors=link.capture.window.errors if link.capture.window else 0,
+        rss_bytes=psutil.Process().memory_info().rss,
+    )
 
 
 def run(client, allowed=None):
@@ -261,18 +273,18 @@ def run(client, allowed=None):
     try:
         while True:
             try:
-                if time.monotonic()-last_discovery >= 30:
+                if time.monotonic() - last_discovery >= 30:
                     inventory, available = interfaces()
                     if allowed:
                         inventory = [i for i in inventory if i["id"] in allowed]
                     last_discovery = time.monotonic()
-                link.tick(client, health_status(inventory,available,started,link))
+                link.tick(client, health_status(inventory, available, started, link))
                 time.sleep(2)
             except httpx.HTTPStatusError as exc:
                 link.capture.stop()
-                if exc.response.status_code in (401,403):
+                if exc.response.status_code in (401, 403):
                     raise SystemExit("Sensor credential expired or revoked. Enroll again.")
-                if exc.response.status_code in (404,409,422):
+                if exc.response.status_code in (404, 409, 422):
                     link.pending = None
                 time.sleep(3)
             except httpx.TransportError:

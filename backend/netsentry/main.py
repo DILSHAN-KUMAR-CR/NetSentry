@@ -37,12 +37,7 @@ async def lifespan(app):
 
 
 app = FastAPI(
-    title="NetSentry",
-    version="1.0.0",
-    docs_url=None,
-    redoc_url=None,
-    openapi_url=None,
-    lifespan=lifespan
+    title="NetSentry", version="1.0.0", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
 )
 log = logging.getLogger("netsentry.api")
 

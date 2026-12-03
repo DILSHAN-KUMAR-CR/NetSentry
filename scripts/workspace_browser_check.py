@@ -88,7 +88,12 @@ def run():
                     a.get_by_role("button", name="Enroll", exact=True).click()
                     token = a.get_by_label("Enter this code during sensor setup").input_value()
                     import httpx
-                    token = httpx.post(url+"/api/sensor/exchange",json={},headers={"Authorization":"Bearer "+token,"X-NetSentry-Request":"1"}).json()["token"]
+
+                    token = httpx.post(
+                        url + "/api/sensor/exchange",
+                        json={},
+                        headers={"Authorization": "Bearer " + token, "X-NetSentry-Request": "1"},
+                    ).json()["token"]
                     subprocess.run(
                         [sys.executable, "scripts/sensor_agent.py", "--url", url, "--once"],
                         env={**os.environ, "NETSENTRY_SENSOR_TOKEN": token},

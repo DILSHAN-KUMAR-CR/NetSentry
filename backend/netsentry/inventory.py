@@ -130,9 +130,12 @@ def exchange(request: Request, db=Depends(database)):
     # Browser sessions never receive the agent credential.
     if request.headers.get("origin") or request.cookies or request.headers.get("sec-fetch-mode"):
         raise HTTPException(403, "Exchange the code from the sensor agent.")
-    sid = db.scalar(update(SensorAgent).where(
-        SensorAgent.enrollment_digest == token_hash(raw[7:]), SensorAgent.expires > time.time()
-    ).values(enrollment_digest=None, expires=None).returning(SensorAgent.sensor_id))
+    sid = db.scalar(
+        update(SensorAgent)
+        .where(SensorAgent.enrollment_digest == token_hash(raw[7:]), SensorAgent.expires > time.time())
+        .values(enrollment_digest=None, expires=None)
+        .returning(SensorAgent.sensor_id)
+    )
     sensor = db.get(Sensor, sid) if sid is not None else None
     if not sensor or sensor.revoked:
         raise HTTPException(401, "Invalid or expired enrollment code.")
@@ -213,8 +216,11 @@ def credentials(
     s = sensor_for(db, key)
     if s.revoked:
         raise HTTPException(409, "Re-enroll this revoked sensor.")
-    db.execute(update(LiveSession).where(LiveSession.slot == s.id).values(
-        slot=None, state="stopped", ended=time.time(), error="Sensor credential changed."))
+    db.execute(
+        update(LiveSession)
+        .where(LiveSession.slot == s.id)
+        .values(slot=None, state="stopped", ended=time.time(), error="Sensor credential changed.")
+    )
     result = {}
     if action == "revoke":
         s.revoked = True

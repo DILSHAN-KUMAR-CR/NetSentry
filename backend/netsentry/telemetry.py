@@ -49,7 +49,7 @@ class Observation(BaseModel):
 
 CAPABILITIES = {
     "sensor": {"high_volume", "ip_indicator"},
-    "live": {"high_volume","ip_indicator","long_dns_label"},
+    "live": {"high_volume", "ip_indicator", "long_dns_label"},
     "zeek": {"high_volume", "ip_indicator"},
     "suricata": {"high_volume", "long_dns_label", "vendor_alert", "ip_indicator"},
     "aws": {"high_volume", "flow_rejected", "ip_indicator"},

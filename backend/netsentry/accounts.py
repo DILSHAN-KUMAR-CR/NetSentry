@@ -195,6 +195,7 @@ def provision_account(db, body: Register, role: str, actor: User | None):
         if actor is None:
             audit(db, added.id, "account.register", added.username)
             from .local_labs import signup_lab
+
             signup_lab(db, added)
         else:
             db.add(Membership(workspace_id=wid(db), user_id=added.id, role=role))
